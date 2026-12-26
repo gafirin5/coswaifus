@@ -1,6 +1,7 @@
 /* ==========================================================================
    Umbra Archive - an empty-state gallery shell
-   Scoped under .umbra so it never touches the rest of the DemoTube app.
+   Standalone app styles. Everything is scoped under .umbra so the shell can be
+   dropped onto any host page without leaking onto the rest of the document.
    ========================================================================== */
 
 @font-face {

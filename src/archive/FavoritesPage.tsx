@@ -17,7 +17,7 @@ import {
   type Tier,
 } from "./archiveData";
 import { pushToast, toggleFavorite, useCatalog, useFavorites } from "./archiveStore";
-import "./archive-detail.css";
+import "../styles/archive-detail.css";
 
 const EMPTY_PLATES = 3;
 const TINT_CLASSES = ["u-tint-1", "u-tint-2", "u-tint-3", "u-tint-4"];
@@ -69,7 +69,7 @@ function SavedWorkCard({ item, index }: { item: Extract<SavedItem, { kind: "work
   return (
     <article className="ud-fav-card u-card-real">
       <Link
-        to={`/archive/collection/${work.id}`}
+        to={`/collection/${work.id}`}
         className="ud-fav-card-link"
         aria-label={`Open ${work.title}`}
       >
@@ -111,7 +111,7 @@ function SavedCollectionCard({
   return (
     <article className="ud-fav-card u-card-real">
       <Link
-        to={`/archive/collection/${collection.slug}`}
+        to={`/collection/${collection.slug}`}
         className="ud-fav-card-link"
         aria-label={`Open ${collection.title}`}
       >
@@ -161,7 +161,7 @@ export default function FavoritesPage() {
   return (
     <div className="ud-simple u-shell">
       <nav className="ud-crumbs" aria-label="Breadcrumb">
-        <Link to="/archive">Archive</Link>
+        <Link to="/">Archive</Link>
         <ChevronRightIcon className="ud-crumb-sep" />
         <span aria-current="page">Favorites</span>
       </nav>
@@ -193,11 +193,11 @@ export default function FavoritesPage() {
               Your list is kept locally in this browser for the demo.
             </p>
             <div className="ud-hero-actions">
-              <Link to="/archive" className="u-btn u-btn-primary">
+              <Link to="/" className="u-btn u-btn-primary">
                 Browse the archive
                 <ArrowUpRightIcon />
               </Link>
-              <Link to="/archive/login" className="u-btn u-btn-ghost">
+              <Link to="/login" className="u-btn u-btn-ghost">
                 Sign in
               </Link>
             </div>
@@ -233,7 +233,7 @@ export default function FavoritesPage() {
             </ul>
             <p className="ud-fav-foot">
               <span>{count} saved · newest first</span>
-              <Link to="/archive" className="u-link u-link-button">
+              <Link to="/" className="u-link u-link-button">
                 Keep browsing
                 <ChevronRightIcon />
               </Link>

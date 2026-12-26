@@ -33,7 +33,7 @@ import {
   useCatalog,
   useFavorites,
 } from "./archiveStore";
-import "./archive-detail.css";
+import "../styles/archive-detail.css";
 
 const TIER_ORDER: Tier[] = ["innocent", "lewd", "sinful"];
 const TINT_CLASSES = ["u-tint-1", "u-tint-2", "u-tint-3", "u-tint-4"];
@@ -246,9 +246,9 @@ export default function CollectionPage() {
   return (
     <div className="ud-detail u-shell">
       <nav className="ud-crumbs" aria-label="Breadcrumb">
-        <Link to="/archive">Archive</Link>
+        <Link to="/">Archive</Link>
         <ChevronRightIcon className="ud-crumb-sep" />
-        <Link to="/archive#collections">Collections</Link>
+        <Link to="/#collections">Collections</Link>
         <ChevronRightIcon className="ud-crumb-sep" />
         <span aria-current="page">{title}</span>
       </nav>
@@ -546,7 +546,7 @@ function PopulatedDetail({
                 <ShareIcon />
                 Copy share link
               </button>
-              <Link to="/archive/favorites" className="u-link u-link-button ud-rail-link">
+              <Link to="/favorites" className="u-link u-link-button ud-rail-link">
                 View all favorites
                 <ChevronRightIcon />
               </Link>
@@ -632,11 +632,11 @@ function PopulatedDetail({
       </section>
 
       <div className="ud-nav">
-        <Link to="/archive" className="u-link">
+        <Link to="/" className="u-link">
           <ChevronLeftIcon />
           Back to the archive
         </Link>
-        <Link to="/archive/favorites" className="u-link">
+        <Link to="/favorites" className="u-link">
           Your favorites
           <ChevronRightIcon />
         </Link>
@@ -649,7 +649,7 @@ function RelatedCard({ work, index }: { work: ArchiveWork; index: number }) {
   return (
     <article className="ud-related-card u-card-real">
       <Link
-        to={`/archive/collection/${work.id}`}
+        to={`/collection/${work.id}`}
         className="ud-related-link"
         aria-label={`Open ${work.title}`}
       >
@@ -771,7 +771,7 @@ function EmptyDetail({
             </dl>
             <div className="ud-hero-actions">
               {isUnknown ? (
-                <Link to="/archive" className="u-btn u-btn-primary">
+                <Link to="/" className="u-btn u-btn-primary">
                   Browse the archive
                   <ChevronRightIcon />
                 </Link>
@@ -884,7 +884,7 @@ function EmptyDetail({
             <h3>Actions</h3>
             <div className="ud-actions">
               {isUnknown ? (
-                <Link to="/archive" className="u-btn u-btn-primary">
+                <Link to="/" className="u-btn u-btn-primary">
                   Browse the archive
                 </Link>
               ) : (
@@ -978,11 +978,11 @@ function EmptyDetail({
       </section>
 
       <div className="ud-nav">
-        <Link to="/archive" className="u-link">
+        <Link to="/" className="u-link">
           <ChevronLeftIcon />
           Back to the archive
         </Link>
-        <Link to="/archive/collection/preview" className="u-link">
+        <Link to="/collection/preview" className="u-link">
           Collection preview
           <ChevronRightIcon />
         </Link>

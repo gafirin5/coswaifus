@@ -13,7 +13,7 @@ import {
 } from "./ArchiveIcons";
 import { SkeletonLine } from "./ArchiveBits";
 import { useCatalog, useSession, login, pushToast } from "./archiveStore";
-import "./archive.css";
+import "../styles/archive.css";
 
 /* ------------------------------------------------------------------ */
 /* Shared frame                                                       */
@@ -35,7 +35,7 @@ function InfoShell({
   return (
     <div className="u-directory u-shell">
       <nav className="u-dcrumbs" aria-label="Breadcrumb">
-        <Link to="/archive">Archive</Link>
+        <Link to="/">Archive</Link>
         <ChevronRightIcon className="u-crumb-sep" />
         <span aria-current="page">{breadcrumb}</span>
       </nav>
@@ -249,7 +249,7 @@ export function ArchiveTosPage() {
             <h2>Questions about the terms?</h2>
           </div>
           <p>The contact page reaches the archive team.</p>
-          <Link to="/archive/contact" className="u-btn u-btn-ghost">
+          <Link to="/contact" className="u-btn u-btn-ghost">
             Contact us
             <ArrowUpRightIcon />
           </Link>

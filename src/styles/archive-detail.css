@@ -1,7 +1,7 @@
 /* ==========================================================================
    Umbra Archive - detail & secondary pages (collection viewer, favorites, login)
-   Scoped under .umbra with an `ud-` prefix so it never touches the home page,
-   the shared archive.css, or the rest of DemoTube. Reuses the shared tokens
+   Scoped under .umbra with an `ud-` prefix so it never touches the home page
+   or the shared archive.css. Reuses the shared tokens
    and atoms from archive.css (--u-*, .u-cover, .u-tier, .u-btn, .u-link ...)
    and layers the reference visual language on top: accent-bar section headers,
    count pills, square chips with a hard offset shadow, a framed viewer stage,

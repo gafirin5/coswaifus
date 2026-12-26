@@ -143,7 +143,7 @@ export default function ArchiveHomePage() {
               slow browsing. Nothing has been published yet.
             </p>
             <div className="u-hero-actions">
-              <Link to="/archive/collection/preview" className="u-btn u-btn-primary">
+              <Link to="/collection/preview" className="u-btn u-btn-primary">
                 Open the collection preview
                 <ArrowUpRightIcon />
               </Link>
@@ -286,7 +286,7 @@ export default function ArchiveHomePage() {
               ? `Showing ${filtered.length} of ${works.length} works.`
               : `${serial(works.length)} works in the index.`}
           {!hasContent ? (
-            <Link to="/archive/info" className="u-link u-link-button u-link-inline">
+            <Link to="/info" className="u-link u-link-button u-link-inline">
               About the archive
             </Link>
           ) : null}
@@ -354,7 +354,7 @@ export default function ArchiveHomePage() {
                 <span className="u-trend-rank">{String(index + 1).padStart(2, "0")}</span>
                 <span className="u-trend-thumb u-cover u-tint-2" aria-hidden="true" />
                 <span className="u-trend-info">
-                  <Link to={`/archive/collection/${work.id}`} className="u-trend-title">
+                  <Link to={`/collection/${work.id}`} className="u-trend-title">
                     {work.title}
                   </Link>
                   <span className="u-trend-meta">{work.creator}</span>
@@ -401,7 +401,7 @@ export default function ArchiveHomePage() {
             {catalog.recentlyUpdated.map((work) => (
               <li key={work.id} className="u-recent-card">
                 <Link
-                  to={`/archive/collection/${work.id}`}
+                  to={`/collection/${work.id}`}
                   className="u-cover u-tint-1"
                   aria-label={`Open ${work.title}`}
                 >

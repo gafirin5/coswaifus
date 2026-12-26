@@ -14,7 +14,7 @@ import {
 import { TierBadge, formatCount } from "./ArchiveBits";
 import { TIER_FILTERS, type ArchiveWork, type TierFilter } from "./archiveData";
 import { useCatalog } from "./archiveStore";
-import "./archive.css";
+import "../styles/archive.css";
 
 /* ------------------------------------------------------------------ */
 /* Shared page frame                                                  */
@@ -36,7 +36,7 @@ function DirectoryShell({
   return (
     <div className="u-directory u-shell">
       <nav className="u-dcrumbs" aria-label="Breadcrumb">
-        <Link to="/archive">Archive</Link>
+        <Link to="/">Archive</Link>
         <ChevronRightIcon className="u-crumb-sep" />
         <span aria-current="page">{breadcrumb}</span>
       </nav>
@@ -150,7 +150,7 @@ export function ArchiveCharactersPage() {
               ? "Character profiles appear here once a collection is published. The layout is ready; the cast is intentionally empty."
               : "Try a different name or switch the tier filter back to All."
           }
-          cta={{ to: "/archive", label: "Back to the index" }}
+          cta={{ to: "/", label: "Back to the index" }}
         />
       ) : (
         <ul className="u-dir-list">
@@ -161,7 +161,7 @@ export function ArchiveCharactersPage() {
                 <UserIcon />
               </span>
               <span className="u-dir-row-main">
-                <Link to={`/archive/collection/${work.id}`} className="u-dir-row-title">
+                <Link to={`/collection/${work.id}`} className="u-dir-row-title">
                   {work.title}
                 </Link>
                 <span className="u-dir-row-meta">{work.creator}</span>
@@ -221,7 +221,7 @@ export function ArchiveCosplayersPage() {
           icon={<SparklesIcon />}
           title="No creators listed yet"
           text="Cosplayer profiles will collect here once the archive opens to submissions. This shelf is intentionally empty for the preview."
-          cta={{ to: "/archive/contact", label: "Ask about joining" }}
+          cta={{ to: "/contact", label: "Ask about joining" }}
         />
       ) : (
         <ul className="u-creator-grid">
@@ -234,7 +234,7 @@ export function ArchiveCosplayersPage() {
               <span className="u-creator-card-meta">
                 {formatCount(creator.works)} works · {formatCount(creator.views)} views
               </span>
-              <Link to={`/archive?q=${encodeURIComponent(creator.name)}`} className="u-link u-link-button">
+              <Link to={`/?q=${encodeURIComponent(creator.name)}`} className="u-link u-link-button">
                 View works
               </Link>
             </li>
@@ -277,7 +277,7 @@ export function ArchivePopularPage() {
           icon={<FlameIcon />}
           title="The chart is empty"
           text="Nothing has been played yet, so there is nothing to rank. This is the designed empty state: a quiet placeholder until the first works go live."
-          cta={{ to: "/archive", label: "Browse the index" }}
+          cta={{ to: "/", label: "Browse the index" }}
         />
       ) : (
         <ol className="u-chart">
@@ -290,7 +290,7 @@ export function ArchivePopularPage() {
                 </span>
               </span>
               <span className="u-chart-info">
-                <Link to={`/archive/collection/${work.id}`} className="u-chart-title">
+                <Link to={`/collection/${work.id}`} className="u-chart-title">
                   {work.title}
                 </Link>
                 <span className="u-chart-meta">

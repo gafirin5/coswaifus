@@ -14,7 +14,7 @@ import {
   UserIcon,
 } from "./ArchiveIcons";
 import { login, logout, useSession } from "./archiveStore";
-import "./archive-detail.css";
+import "../styles/archive-detail.css";
 
 const AUTH_POINTS = [
   {
@@ -50,9 +50,9 @@ function EyeOffIcon() {
 
 /* Only allow same-origin internal paths as a redirect target. */
 function safeNext(raw: string | null): string {
-  if (!raw) return "/archive";
+  if (!raw) return "/";
   if (!raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/\\")) {
-    return "/archive";
+    return "/";
   }
   return raw;
 }
@@ -157,7 +157,7 @@ export default function LoginPage() {
   return (
     <div className="ud-simple u-shell">
       <nav className="ud-crumbs" aria-label="Breadcrumb">
-        <Link to="/archive">Archive</Link>
+        <Link to="/">Archive</Link>
         <ChevronRightIcon className="ud-crumb-sep" />
         <span aria-current="page">Login</span>
       </nav>
@@ -338,7 +338,7 @@ export default function LoginPage() {
             </form>
 
             <p className="ud-auth-foot">
-              No account yet? <Link to="/archive">Browse first</Link> — sign-in is optional.
+              No account yet? <Link to="/">Browse first</Link> — sign-in is optional.
             </p>
           </section>
         )}
@@ -381,11 +381,11 @@ function SignedInCard({
       </dl>
 
       <div className="ud-signedin-actions">
-        <Link to="/archive" className="u-btn u-btn-primary">
+        <Link to="/" className="u-btn u-btn-primary">
           Return to the archive
           <ChevronRightIcon />
         </Link>
-        <Link to="/archive/favorites" className="u-btn u-btn-ghost">
+        <Link to="/favorites" className="u-btn u-btn-ghost">
           <HeartIcon />
           Your favorites
         </Link>

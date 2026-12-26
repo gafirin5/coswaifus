@@ -12,22 +12,22 @@ import {
 import { GhostTag } from "./ArchiveBits";
 import { ToastViewport } from "./ArchiveToasts";
 import { useCatalog, useFavorites, useSession, logout } from "./archiveStore";
-import "./archive.css";
-import "./archive-detail.css";
+import "../styles/archive.css";
+import "../styles/archive-detail.css";
 
 const SITE_NAME = "Umbra Archive";
 
 const PRIMARY_LINKS = [
-  { to: "/archive", label: "Index", end: true },
-  { to: "/archive/cosplayers", label: "Cosplayers" },
-  { to: "/archive/characters", label: "Characters" },
-  { to: "/archive/popular", label: "Popular" },
+  { to: "/", label: "Index", end: true },
+  { to: "/cosplayers", label: "Cosplayers" },
+  { to: "/characters", label: "Characters" },
+  { to: "/popular", label: "Popular" },
 ];
 
 const ACCOUNT_LINKS = [
-  { to: "/archive/favorites", label: "Favorites" },
-  { to: "/archive/info", label: "About" },
-  { to: "/archive/contact", label: "Contact" },
+  { to: "/favorites", label: "Favorites" },
+  { to: "/info", label: "About" },
+  { to: "/contact", label: "Contact" },
 ];
 
 export default function ArchiveLayout() {
@@ -126,7 +126,7 @@ export default function ArchiveLayout() {
   function handleSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const trimmed = query.trim();
-    navigate(trimmed ? `/archive?q=${encodeURIComponent(trimmed)}` : "/archive");
+    navigate(trimmed ? `/?q=${encodeURIComponent(trimmed)}` : "/");
     setMenuOpen(false);
   }
 
@@ -164,7 +164,7 @@ export default function ArchiveLayout() {
             {menuOpen ? <CloseIcon /> : <MenuIcon />}
           </button>
 
-          <Link to="/archive" className="u-brand" aria-label={`${SITE_NAME} home`}>
+          <Link to="/" className="u-brand" aria-label={`${SITE_NAME} home`}>
             <UmbraMark className="u-brand-mark" />
             <span className="u-brand-word">Umbra</span>
             <span className="u-brand-sub">Archive</span>
@@ -198,7 +198,7 @@ export default function ArchiveLayout() {
 
           <nav className="u-nav" aria-label="Account">
             <NavLink
-              to="/archive/favorites"
+              to="/favorites"
               className={({ isActive }) => `u-nav-link${isActive ? " is-active" : ""}`}
               aria-label={`Favorites${favCount ? `, ${favCount} saved` : ""}`}
             >
@@ -231,7 +231,7 @@ export default function ArchiveLayout() {
                       <span className="u-account-email">{session.email}</span>
                     </div>
                     <Link
-                      to="/archive/favorites"
+                      to="/favorites"
                       className="u-account-item"
                       role="menuitem"
                       onClick={() => setAccountOpen(false)}
@@ -240,7 +240,7 @@ export default function ArchiveLayout() {
                       Favorites
                     </Link>
                     <Link
-                      to="/archive/info"
+                      to="/info"
                       className="u-account-item"
                       role="menuitem"
                       onClick={() => setAccountOpen(false)}
@@ -261,7 +261,7 @@ export default function ArchiveLayout() {
               </div>
             ) : (
               <NavLink
-                to="/archive/login"
+                to="/login"
                 className={({ isActive }) => `u-nav-link${isActive ? " is-active" : ""}`}
                 aria-label="Login"
               >
@@ -301,7 +301,7 @@ export default function ArchiveLayout() {
           >
             <div className="u-drawer-head">
               <Link
-                to="/archive"
+                to="/"
                 className="u-brand"
                 aria-label={`${SITE_NAME} home`}
                 onClick={closeMenu}
@@ -348,7 +348,7 @@ export default function ArchiveLayout() {
               <h2 className="u-drawer-label">Account</h2>
               <ul className="u-drawer-list">
                 <li>
-                  <NavLink to="/archive/favorites" onClick={closeMenu}>
+                  <NavLink to="/favorites" onClick={closeMenu}>
                     Favorites{favCount ? ` (${favCount})` : ""}
                   </NavLink>
                 </li>
@@ -374,7 +374,7 @@ export default function ArchiveLayout() {
                   </li>
                 ) : (
                   <li>
-                    <NavLink to="/archive/login" onClick={closeMenu}>
+                    <NavLink to="/login" onClick={closeMenu}>
                       Login
                     </NavLink>
                   </li>
@@ -394,7 +394,7 @@ export default function ArchiveLayout() {
       <footer className="u-footer">
         <div className="u-footer-top u-shell">
           <div className="u-footer-brand">
-            <Link to="/archive" className="u-brand" aria-label={`${SITE_NAME} home`}>
+            <Link to="/" className="u-brand" aria-label={`${SITE_NAME} home`}>
               <UmbraMark className="u-brand-mark" />
               <span className="u-brand-word">Umbra</span>
             </Link>
@@ -421,7 +421,7 @@ export default function ArchiveLayout() {
                 {catalog.popularTags.map((tag) => (
                   <Link
                     key={tag}
-                    to={`/archive?q=${encodeURIComponent(tag)}`}
+                    to={`/?q=${encodeURIComponent(tag)}`}
                     className="u-tag"
                   >
                     {tag}
@@ -435,27 +435,27 @@ export default function ArchiveLayout() {
             <h2>Quick Links</h2>
             <ul>
               <li>
-                <Link className="u-footer-link" to="/archive">
+                <Link className="u-footer-link" to="/">
                   Archive
                 </Link>
               </li>
               <li>
-                <Link className="u-footer-link" to="/archive/cosplayers">
+                <Link className="u-footer-link" to="/cosplayers">
                   Cosplayers
                 </Link>
               </li>
               <li>
-                <Link className="u-footer-link" to="/archive/characters">
+                <Link className="u-footer-link" to="/characters">
                   Characters
                 </Link>
               </li>
               <li>
-                <Link className="u-footer-link" to="/archive/popular">
+                <Link className="u-footer-link" to="/popular">
                   Popular
                 </Link>
               </li>
               <li>
-                <Link className="u-footer-link" to="/archive/favorites">
+                <Link className="u-footer-link" to="/favorites">
                   Favorites
                 </Link>
               </li>
@@ -466,22 +466,22 @@ export default function ArchiveLayout() {
             <h2>Community</h2>
             <ul>
               <li>
-                <Link className="u-footer-link" to="/archive/info">
+                <Link className="u-footer-link" to="/info">
                   About the archive
                 </Link>
               </li>
               <li>
-                <Link className="u-footer-link" to="/archive/tos">
+                <Link className="u-footer-link" to="/tos">
                   Terms of use
                 </Link>
               </li>
               <li>
-                <Link className="u-footer-link" to="/archive/contact">
+                <Link className="u-footer-link" to="/contact">
                   Contact
                 </Link>
               </li>
               <li>
-                <Link className="u-footer-link" to="/archive/login">
+                <Link className="u-footer-link" to="/login">
                   Sign in
                 </Link>
               </li>

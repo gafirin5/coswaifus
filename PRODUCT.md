@@ -20,15 +20,15 @@ An archive treated like a printed art index: plate numbers, hairline rules, quie
 
 ## Operating Context
 
-Lives inside the existing DemoTube Vite + React clean-room workspace as its own route tree (`/archive`). No backend, no real media, no account system yet. All content lists are intentionally empty and read from one data module.
+A standalone Vite + React app served at the site root (`/`), split out of the DemoTube workspace into its own project. No backend, no real media, no account system. All content lists are intentionally empty and read from one data module (`src/archive/archiveData.ts`). Favorites and the demo sign-in live only in the browser's `localStorage`; there is no server account.
 
 ## Capabilities and Constraints
 
-- Routes: archive home, collection viewer, favorites empty state, placeholder login.
+- Routes: `/` (home), `/collection/:slug`, `/favorites`, `/login`, `/cosplayers`, `/characters`, `/popular`, `/info`, `/tos`, `/contact`. Legacy `/archive` and `/archive/*` links redirect to the matching root route.
 - Empty-state placeholders only: gradient covers, skeleton lines, neutral tier badges (All / Innocent / Lewd / Sinful).
-- No real images, no external media, no third-party text or branding.
+- No real images, no external media or hotlinks, no third-party text or branding.
 - Data arrays and document lists are empty by design; filling `src/archive/archiveData.ts` is the only step needed to make the UI real.
-- Existing DemoTube watch, embed, and admin features must keep working.
+- Local demo state only: `umbra:archive:favorites`, `umbra:archive:session`, and an optional `umbra:archive:catalog` override for tests.
 
 ## Brand Commitments
 

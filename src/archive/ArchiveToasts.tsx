@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { CloseIcon } from "./ArchiveIcons";
 import { subscribeToasts, type Toast } from "./archiveStore";
-import "./archive-detail.css";
+import "../styles/archive-detail.css";
 
 /*
  * Shared toast viewport, mounted once by the archive layout so a toast fired

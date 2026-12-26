@@ -43,7 +43,7 @@ export function WorkCardSkeleton({ index }: { index: number }) {
   const tier = CARD_TIERS[index % CARD_TIERS.length];
   return (
     <Link
-      to="/archive/collection/preview"
+      to="/collection/preview"
       className="u-card"
       aria-label={`Open empty collection preview, plate ${serial(index + 1)}`}
     >
@@ -184,7 +184,7 @@ export function WorkCard({ work, index }: { work: ArchiveWork; index: number }) 
   return (
     <article className="u-card u-card-real">
       <Link
-        to={`/archive/collection/${work.id}`}
+        to={`/collection/${work.id}`}
         className="u-card-link"
         aria-label={`Open ${work.title}`}
       >

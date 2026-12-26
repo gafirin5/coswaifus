@@ -2,9 +2,9 @@
 
 ## Surface
 
-Umbra Archive, a self-contained gallery shell at `/archive` inside the DemoTube
-clean-room workspace. Mode: **Experience** (the visitor is inside the work; chrome
-recedes). Dark theme is mandated by the brief.
+Umbra Archive, a standalone gallery shell served at the site root (`/`). Mode:
+**Experience** (the visitor is inside the work; chrome recedes). Dark theme is
+mandated by the brief.
 
 ## Direction contract
 
@@ -65,6 +65,10 @@ Radii: `4px`. Offset shadows: `--u-shadow` = `4px 4px 0` (cards),
 `--u-shadow-sm` = `2px 2px 0` (buttons, badges). Max width: `1280px`. Spacing
 rhythm is section-based with `clamp()` so mobile keeps the same proportions.
 
+All visual tokens and rules are scoped under `.umbra` so the shell is portable;
+`src/styles/globals.css` provides only a minimal reset (box-sizing, base body
+colors, `a`/`button` inheritance) for the standalone page.
+
 ## Type
 
 - One family: self-hosted **Manrope** (variable), 400-900, throughout.
@@ -93,6 +97,14 @@ rhythm is section-based with `clamp()` so mobile keeps the same proportions.
 - **Footer**: Popular Tags (empty tag-cloud placeholders), Quick Links, Community,
   copyright, and 18+ disclaimer.
 
+## Routing & legacy links
+
+Root routes: `/`, `/collection/:slug`, `/favorites`, `/login`, `/cosplayers`,
+`/characters`, `/popular`, `/info`, `/tos`, `/contact`. All header/footer/internal
+links target the root routes. Legacy `/archive` and `/archive/*` links still
+resolve via a client-side redirect that strips the prefix and preserves search
+and hash, so old tunnel links keep working without a reload.
+
 ## Accessibility
 
 - Skip link, `<header>/<nav>/<main>/<footer>` landmarks, one `h1` per page.
@@ -105,7 +117,7 @@ rhythm is section-based with `clamp()` so mobile keeps the same proportions.
   once by the layout so every route shares the same corner.
 - Body/meta contrast clears 4.5:1 on every surface; the one 11.52px notice was
   raised to 12.5px.
-- All archive routes verified with no horizontal overflow at 1440, 768, and 390px.
-- Impeccable detector on all 10 archive routes at 1440x1000 and 390x844: only
+- All routes verified with no horizontal overflow at 1440 and 390px.
+- Impeccable detector on all 10 routes at 1440x1000 and a 390x844 pass: only
   intentional `hard-offset-shadow` advisories remain (the neobrutalist direction);
   no other findings.
