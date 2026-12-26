@@ -25,7 +25,9 @@ import {
   SESSION_STORAGE_KEY,
   SEED_CATALOG,
   type ArchiveCatalog,
+  type ArchiveWork,
 } from "./archiveData";
+import { CATALOG_CHANGED_EVENT, CATALOG_REVISION_KEY } from "./archiveApi";
 
 /* ------------------------------------------------------------------ */
 /* Types                                                              */
@@ -111,15 +113,29 @@ if (hasWindow()) {
       event.key === FAVORITES_STORAGE_KEY ||
       event.key === SESSION_STORAGE_KEY ||
       event.key === CATALOG_STORAGE_KEY ||
+      event.key === CATALOG_REVISION_KEY ||
       event.key === null
     ) {
       favoritesLoaded = false;
       sessionLoaded = false;
-      catalogLoaded = false;
+      if (event.key === CATALOG_STORAGE_KEY || event.key === null) {
+        catalogLoaded = false;
+        catalogFetchedOnce = false;
+      }
       favoritesEmitter.emit();
       sessionEmitter.emit();
-      catalogEmitter.emit();
+      if (event.key === CATALOG_REVISION_KEY) {
+        /* Keep the current server catalog visible while the refresh runs. */
+        void refreshCatalog();
+      } else if (event.key === CATALOG_STORAGE_KEY || event.key === null) {
+        catalogEmitter.emit();
+      }
     }
+  });
+
+  /* Same-tab mutations made through archiveApi.ts notify the store here. */
+  window.addEventListener(CATALOG_CHANGED_EVENT, () => {
+    void refreshCatalog();
   });
 }
 
@@ -276,30 +292,108 @@ function isCatalogShape(value: unknown): value is ArchiveCatalog {
   return Array.isArray(candidate.works);
 }
 
+function normalizeWork(raw: unknown): ArchiveWork | null {
+  if (!raw || typeof raw !== "object") return null;
+  const work = raw as ArchiveWork;
+  if (typeof work.id !== "string" || typeof work.title !== "string") return null;
+  const photos = Array.isArray(work.photos)
+    ? [...work.photos].sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+    : [];
+  return {
+    ...work,
+    photos,
+    tags: Array.isArray(work.tags) ? work.tags : [],
+  };
+}
+
+function normalizeCatalog(value: unknown): ArchiveCatalog | null {
+  if (!isCatalogShape(value)) return null;
+  const works = value.works
+    .map(normalizeWork)
+    .filter((work): work is ArchiveWork => work !== null);
+  return {
+    works,
+    trending: Array.isArray(value.trending) ? value.trending : [],
+    recentlyUpdated: Array.isArray(value.recentlyUpdated) ? value.recentlyUpdated : [],
+    collections: Array.isArray(value.collections) ? value.collections : [],
+    creators: Array.isArray(value.creators) ? value.creators : [],
+    popularTags: Array.isArray(value.popularTags) ? value.popularTags : [],
+  };
+}
+
 function loadCatalog(): ArchiveCatalog {
   const override = readJson<unknown>(CATALOG_STORAGE_KEY);
-  if (isCatalogShape(override)) {
-    return {
-      works: override.works ?? [],
-      trending: Array.isArray(override.trending) ? override.trending : [],
-      recentlyUpdated: Array.isArray(override.recentlyUpdated)
-        ? override.recentlyUpdated
-        : [],
-      collections: Array.isArray(override.collections) ? override.collections : [],
-      creators: Array.isArray(override.creators) ? override.creators : [],
-      popularTags: Array.isArray(override.popularTags) ? override.popularTags : [],
-    };
-  }
+  const normalized = normalizeCatalog(override);
+  if (normalized) return normalized;
   return SEED_CATALOG;
 }
 
 let catalogCache: ArchiveCatalog = SEED_CATALOG;
 let catalogLoaded = false;
+let catalogFetchPromise: Promise<ArchiveCatalog> | null = null;
+let catalogFetchAgain = false;
+let catalogFetchedOnce = false;
+
+/*
+ * Pull the server catalog (GET /api/catalog) and swap it into the store when
+ * reachable. When the API is unavailable (static preview, server down) the
+ * localStorage override / empty seed loaded by ensureCatalog stays in place.
+ */
+async function fetchCatalogOnce(): Promise<void> {
+  try {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 5000);
+    let response: Response;
+    try {
+      response = await fetch("/api/catalog", {
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+        signal: controller.signal,
+      });
+    } finally {
+      window.clearTimeout(timer);
+    }
+    if (!response.ok) throw new Error(`Catalog request failed: ${response.status}`);
+    const data: unknown = await response.json();
+    const next = normalizeCatalog(data);
+    if (!next) throw new Error("Catalog response has an unexpected shape");
+    catalogCache = next;
+    catalogLoaded = true;
+    catalogFetchedOnce = true;
+    catalogEmitter.emit();
+  } catch {
+    /* API unreachable: keep the local override / seed fallback */
+  }
+}
+
+/*
+ * Serialize refreshes. A mutation that lands while a fetch is already in
+ * flight marks the loop to fetch once more, so the newest server state is
+ * always applied instead of dropping the refresh.
+ */
+function runCatalogRefresh(): Promise<ArchiveCatalog> {
+  if (typeof window === "undefined") return Promise.resolve(catalogCache);
+  if (!catalogFetchPromise) {
+    catalogFetchPromise = (async () => {
+      try {
+        do {
+          catalogFetchAgain = false;
+          await fetchCatalogOnce();
+        } while (catalogFetchAgain);
+      } finally {
+        catalogFetchPromise = null;
+      }
+      return catalogCache;
+    })();
+  }
+  return catalogFetchPromise;
+}
 
 function ensureCatalog(): void {
   if (catalogLoaded) return;
   catalogCache = loadCatalog();
   catalogLoaded = true;
+  if (!catalogFetchedOnce) void runCatalogRefresh();
 }
 
 export function getCatalogSnapshot(): ArchiveCatalog {
@@ -315,10 +409,18 @@ export function getCatalog(): ArchiveCatalog {
   return getCatalogSnapshot();
 }
 
+/* Force a server refresh and resolve with the catalog now in the store. */
+export function refreshCatalog(): Promise<ArchiveCatalog> {
+  if (typeof window === "undefined") return Promise.resolve(catalogCache);
+  if (catalogFetchPromise) catalogFetchAgain = true;
+  return runCatalogRefresh();
+}
+
 /* Force a re-read after writing the override key (used by test fixtures). */
 export function reloadCatalog(): ArchiveCatalog {
   catalogCache = loadCatalog();
   catalogLoaded = true;
+  catalogFetchedOnce = false;
   catalogEmitter.emit();
   return catalogCache;
 }

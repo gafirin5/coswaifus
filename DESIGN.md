@@ -94,13 +94,21 @@ colors, `a`/`button` inheritance) for the standalone page.
 - **Collection viewer**: large empty stage with disabled prev/next, filmstrip,
   sticky info sidebar (tiers, title, creator, stats, actions, tags, metadata),
   related placeholder grid.
-- **Footer**: Popular Tags (empty tag-cloud placeholders), Quick Links, Community,
-  copyright, and 18+ disclaimer.
+- **Footer**: Popular Tags (empty tag-cloud placeholders), Quick Links (with a
+  discreet Studio link), Community, copyright, and 18+ disclaimer.
+- **Studio desk (`/studio`)**: same flat dark panel world in an Operate mode.
+  Masthead with live work/photo/collection counts, token-status button, Works /
+  Collections tabs, a rail of independently scrollable selectable rows on
+  desktop (cover thumb, title, creator, tier, counts, Public/Delete actions) and
+  a workbench holding the
+  work form, an outlined dropzone with real photo cards (cover badge, dimensions,
+  set-cover/up/down/delete controls), a minimal collection form, and designed
+  token + destructive-confirm dialogs. No separate admin-dashboard styling.
 
 ## Routing & legacy links
 
 Root routes: `/`, `/collection/:slug`, `/favorites`, `/login`, `/cosplayers`,
-`/characters`, `/popular`, `/info`, `/tos`, `/contact`. All header/footer/internal
+`/characters`, `/popular`, `/info`, `/tos`, `/contact`, `/studio`. All header/footer/internal
 links target the root routes. Legacy `/archive` and `/archive/*` links still
 resolve via a client-side redirect that strips the prefix and preserves search
 and hash, so old tunnel links keep working without a reload.
@@ -111,13 +119,15 @@ and hash, so old tunnel links keep working without a reload.
 - `:focus-visible` rings in hot pink on every interactive element.
 - Disabled controls keep their accessible names; decorative skeletons are
   `aria-hidden` with visually hidden status text.
-- Mobile drawer and plate lightbox are modal dialogs (`aria-modal`), trap Tab,
-  close on Escape, and return focus to the trigger.
+- Mobile drawer, plate lightbox and Studio confirm/token dialogs are modal
+  dialogs (`aria-modal`), trap Tab, close on Escape, and return focus to the
+  trigger. Studio photo reorder buttons work from the keyboard and keep focus on
+  the moved photo; delete moves focus to the next photo or upload control.
 - Favorites use `aria-pressed`; toasts live in one `role="region"` viewport rendered
   once by the layout so every route shares the same corner.
 - Body/meta contrast clears 4.5:1 on every surface; the one 11.52px notice was
   raised to 12.5px.
-- All routes verified with no horizontal overflow at 1440 and 390px.
-- Impeccable detector on all 10 routes at 1440x1000 and a 390x844 pass: only
-  intentional `hard-offset-shadow` advisories remain (the neobrutalist direction);
-  no other findings.
+- All routes verified with no horizontal overflow at 1440, 768 and 390px.
+- Impeccable detector on the public routes and Studio at 1440x900 and 390x844:
+  only intentional `hard-offset-shadow` advisories remain (the neobrutalist
+  direction); no other findings.

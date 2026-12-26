@@ -1139,6 +1139,7 @@
   gap: 0.7rem;
 }
 .u-about p {
+  max-width: 56ch;
   color: var(--u-muted);
   font-size: 0.92rem;
   line-height: 1.7;
@@ -2549,6 +2550,7 @@
 .u-dir-row-meta {
   font-size: 0.78rem;
   color: var(--u-muted);
+  overflow-wrap: anywhere;
 }
 .u-dir-row-views {
   display: inline-flex;
@@ -2602,6 +2604,7 @@
   font-size: 1.1rem;
   font-weight: 800;
   color: var(--u-text);
+  overflow-wrap: anywhere;
 }
 .u-creator-card-meta {
   font-size: 0.78rem;
@@ -3223,4 +3226,76 @@
 .umbra .u-contact-form textarea::placeholder {
   color: #aab2c0;
   opacity: 1;
+}
+
+/* ---------- uploaded cover media ----------------------------------------- */
+.u-cover-img {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  background: #141416;
+}
+
+/* ---------- real media in directory pages -------------------------------- */
+.u-dir-avatar,
+.u-creator-avatar {
+  position: relative;
+  overflow: hidden;
+}
+.u-dir-avatar.has-image,
+.u-creator-avatar.has-image {
+  background: var(--u-bg);
+}
+.u-dir-avatar .u-cover-img,
+.u-creator-avatar .u-cover-img {
+  border-radius: inherit;
+}
+.u-dir-tagbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin: -0.6rem 0 1.4rem;
+}
+.u-dir-tagbar-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-right: 0.2rem;
+  font-size: 0.6875rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--u-faint);
+}
+.u-dir-tagbar-label svg {
+  width: 13px;
+  height: 13px;
+}
+.u-tag-filter {
+  min-height: 34px;
+  padding: 0.25rem 0.7rem;
+  border: var(--u-chrome-w) solid var(--u-line-2);
+  border-radius: var(--u-radius);
+  background: var(--u-panel);
+  color: var(--u-text);
+  font-size: 0.72rem;
+  font-weight: 700;
+  transition:
+    border-color 0.18s ease,
+    color 0.18s ease,
+    background 0.18s ease;
+}
+.u-tag-filter:hover {
+  border-color: var(--u-accent);
+  color: var(--u-accent);
+}
+.u-tag-filter[aria-pressed="true"] {
+  background: var(--u-accent);
+  border-color: var(--u-accent);
+  color: var(--u-ink);
 }

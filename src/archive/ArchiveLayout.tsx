@@ -28,6 +28,7 @@ const ACCOUNT_LINKS = [
   { to: "/favorites", label: "Favorites" },
   { to: "/info", label: "About" },
   { to: "/contact", label: "Contact" },
+  { to: "/studio", label: "Studio" },
 ];
 
 export default function ArchiveLayout() {
@@ -53,12 +54,13 @@ export default function ArchiveLayout() {
   }, [pathname]);
 
   useEffect(() => {
-    const previous = document.title;
-    document.title = `${SITE_NAME} - character work index`;
-    return () => {
-      document.title = previous;
-    };
-  }, []);
+    document.title =
+      pathname === "/studio"
+        ? `Studio - ${SITE_NAME}`
+        : pathname.startsWith("/collection/")
+          ? `Collection - ${SITE_NAME}`
+          : `${SITE_NAME} - character work index`;
+  }, [pathname]);
 
   /* Mobile drawer: lock scroll, move focus in, restore on close, Escape closes. */
   useEffect(() => {
@@ -146,7 +148,16 @@ export default function ArchiveLayout() {
       <div className="u-announce">
         <span className="u-announce-dot" aria-hidden="true" />
         <span>
-          A placeholder archive · <b>18+</b> · every collection is intentionally empty
+          {catalog.works.length > 0 ? (
+            <>
+              A living archive · <b>18+</b> · {catalog.works.length} work
+              {catalog.works.length === 1 ? "" : "s"} published
+            </>
+          ) : (
+            <>
+              A placeholder archive · <b>18+</b> · every collection is intentionally empty
+            </>
+          )}
         </span>
       </div>
 
@@ -238,6 +249,14 @@ export default function ArchiveLayout() {
                     >
                       <HeartIcon />
                       Favorites
+                    </Link>
+                    <Link
+                      to="/studio"
+                      className="u-account-item"
+                      role="menuitem"
+                      onClick={() => setAccountOpen(false)}
+                    >
+                      Studio
                     </Link>
                     <Link
                       to="/info"
@@ -459,6 +478,11 @@ export default function ArchiveLayout() {
                   Favorites
                 </Link>
               </li>
+              <li>
+                <Link className="u-footer-link" to="/studio">
+                  Studio
+                </Link>
+              </li>
             </ul>
           </div>
 
@@ -492,7 +516,9 @@ export default function ArchiveLayout() {
         <div className="u-footer-bottom u-shell">
           <span>© 2026 Umbra Archive</span>
           <span>18+ · Fictional character works only. No real people are depicted.</span>
-          <span>UI prototype · placeholder content</span>
+          <span>
+            {catalog.works.length > 0 ? "Live catalog · synced with Studio" : "UI prototype · placeholder content"}
+          </span>
         </div>
       </footer>
     </div>

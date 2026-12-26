@@ -6,3 +6,7 @@ screenshots/
 .env.*
 *.local
 *.log
+
+# Runtime storage (catalog + uploaded media); only the placeholder is tracked.
+storage/*
+!storage/.gitkeep

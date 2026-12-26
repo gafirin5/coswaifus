@@ -9,6 +9,7 @@ import {
   TagIcon,
 } from "./ArchiveIcons";
 import {
+  CoverImage,
   RecentCardSkeleton,
   SkeletonLine,
   TrendingRowSkeleton,
@@ -16,6 +17,7 @@ import {
   WorkCardSkeleton,
   formatCount,
   serial,
+  workCoverUrl,
 } from "./ArchiveBits";
 import {
   PAGE_SIZE,
@@ -47,10 +49,14 @@ function compareWorks(a: ArchiveWork, b: ArchiveWork, sort: SortKey): number {
 function matchesQuery(work: ArchiveWork, query: string): boolean {
   if (!query) return true;
   const q = query.toLowerCase();
+  const tags = work.tags ?? [];
   return (
     work.title.toLowerCase().includes(q) ||
     work.creator.toLowerCase().includes(q) ||
-    work.tier.toLowerCase().includes(q)
+    work.tier.toLowerCase().includes(q) ||
+    tags.some((tag) => tag.toLowerCase().includes(q)) ||
+    (work.description ?? "").toLowerCase().includes(q) ||
+    (work.collectionSlug ?? "").toLowerCase().includes(q)
   );
 }
 
@@ -139,8 +145,9 @@ export default function ArchiveHomePage() {
               A quiet index of <span className="u-hero-title-accent">character works</span>.
             </h1>
             <p className="u-hero-sub">
-              Umbra is a placeholder archive: collections, tiers and creator pages, arranged for
-              slow browsing. Nothing has been published yet.
+              {works.length > 0
+                ? `A living index of ${works.length} character work${works.length === 1 ? "" : "s"} across ${catalog.collections.length} collection${catalog.collections.length === 1 ? "" : "s"}, arranged for slow browsing.`
+                : "Umbra is a placeholder archive: collections, tiers and creator pages, arranged for slow browsing. Nothing has been published yet."}
             </p>
             <div className="u-hero-actions">
               <Link to="/collection/preview" className="u-btn u-btn-primary">
@@ -149,7 +156,7 @@ export default function ArchiveHomePage() {
               </Link>
               <span className="u-hero-badge">
                 <TagIcon />
-                Placeholder character index
+                {works.length > 0 ? "Catalog synced live" : "Placeholder character index"}
               </span>
             </div>
             <dl className="u-hero-stats">
@@ -352,7 +359,12 @@ export default function ArchiveHomePage() {
             {catalog.trending.slice(0, 10).map((work, index) => (
               <li key={work.id} className="u-trend-row">
                 <span className="u-trend-rank">{String(index + 1).padStart(2, "0")}</span>
-                <span className="u-trend-thumb u-cover u-tint-2" aria-hidden="true" />
+                <span className="u-trend-thumb u-cover u-tint-2">
+                  <CoverImage
+                    src={workCoverUrl(work)}
+                    alt={`${work.title} by ${work.creator}`}
+                  />
+                </span>
                 <span className="u-trend-info">
                   <Link to={`/collection/${work.id}`} className="u-trend-title">
                     {work.title}
@@ -406,9 +418,15 @@ export default function ArchiveHomePage() {
                   aria-label={`Open ${work.title}`}
                 >
                   <span className="u-cover-ring" aria-hidden="true" />
-                  <span className="u-cover-mark" aria-hidden="true">
-                    <ImageIcon />
-                  </span>
+                  <CoverImage
+                    src={workCoverUrl(work)}
+                    alt={`${work.title} by ${work.creator}`}
+                  />
+                  {!workCoverUrl(work) ? (
+                    <span className="u-cover-mark" aria-hidden="true">
+                      <ImageIcon />
+                    </span>
+                  ) : null}
                 </Link>
                 <span className="u-recent-title">{work.title}</span>
                 <span className="u-recent-meta">{work.creator}</span>
@@ -427,16 +445,27 @@ export default function ArchiveHomePage() {
             <span className="u-section-bar" aria-hidden="true" />
             <h2 id="u-about-title">About this index</h2>
           </div>
-          <span className="u-section-meta">Placeholder content</span>
+          <span className="u-section-meta">
+            {works.length > 0 ? "Live catalog" : "Placeholder content"}
+          </span>
         </div>
         <div className="u-about">
-          <p>
-            Every entry is intentionally blank. Covers are drawn with gradients, badges use
-            neutral tier labels, and the counts read zero until a real catalog is connected.
-          </p>
-          <SkeletonLine width={92} />
-          <SkeletonLine width={74} />
-          <SkeletonLine width={83} />
+          {works.length > 0 ? (
+            <p>
+              Entries come from the archive catalog. Covers are uploaded originals served from
+              this site, and directories, charts and search stay in sync with Studio.
+            </p>
+          ) : (
+            <>
+              <p>
+                Every entry is intentionally blank. Covers are drawn with gradients, badges use
+                neutral tier labels, and the counts read zero until a real catalog is connected.
+              </p>
+              <SkeletonLine width={92} />
+              <SkeletonLine width={74} />
+              <SkeletonLine width={83} />
+            </>
+          )}
         </div>
       </section>
     </>

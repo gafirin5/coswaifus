@@ -14,6 +14,7 @@ import {
   ArchiveInfoPage,
   ArchiveTosPage,
 } from "./archive/ArchiveInfoPage";
+import ArchiveStudioPage from "./archive/ArchiveStudioPage";
 
 /*
  * Legacy tunnel compatibility: old links point at `/archive` and `/archive/*`.
@@ -41,6 +42,7 @@ export default function App() {
         <Route path="/info" element={<ArchiveInfoPage />} />
         <Route path="/tos" element={<ArchiveTosPage />} />
         <Route path="/contact" element={<ArchiveContactPage />} />
+        <Route path="/studio" element={<ArchiveStudioPage />} />
       </Route>
 
       {/* Legacy `/archive` and `/archive/*` → matching root route. */}

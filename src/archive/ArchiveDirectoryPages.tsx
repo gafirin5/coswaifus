@@ -8,10 +8,16 @@ import {
   ImageIcon,
   SearchIcon,
   SparklesIcon,
+  TagIcon,
   UserIcon,
   UsersIcon,
 } from "./ArchiveIcons";
-import { TierBadge, formatCount } from "./ArchiveBits";
+import {
+  CoverImage,
+  TierBadge,
+  formatCount,
+  workCoverUrl,
+} from "./ArchiveBits";
 import { TIER_FILTERS, type ArchiveWork, type TierFilter } from "./archiveData";
 import { useCatalog } from "./archiveStore";
 import "../styles/archive.css";
@@ -94,14 +100,28 @@ export function ArchiveCharactersPage() {
   const catalog = useCatalog();
   const [filter, setFilter] = useState<TierFilter>("all");
   const [query, setQuery] = useState("");
+  const [tagFilter, setTagFilter] = useState<string>("");
 
-  const rows = useMemoRows(catalog.works, filter, query);
+  const tags = useMemo(() => {
+    const set = new Set<string>();
+    catalog.popularTags.forEach((tag) => set.add(tag));
+    catalog.works.forEach((work) => (work.tags ?? []).forEach((tag) => set.add(tag)));
+    return [...set].slice(0, 14);
+  }, [catalog.popularTags, catalog.works]);
+
+  const activeTag = tagFilter && tags.includes(tagFilter) ? tagFilter : "";
+  const rows = useMemoRows(catalog.works, filter, query, activeTag);
+  const hasWorks = catalog.works.length > 0;
 
   return (
     <DirectoryShell
       breadcrumb="Characters"
       title="Characters"
-      lede="An alphabetical cast list of the fictional characters that appear across the archive. Every profile is a placeholder until works are published."
+      lede={
+        hasWorks
+          ? "An alphabetical cast list of the fictional characters and works published in the archive. Search by title, creator or tag, or narrow the list by tier."
+          : "An alphabetical cast list of the fictional characters that appear across the archive. Every profile is a placeholder until works are published."
+      }
       aside={
         <dl className="u-dir-stats">
           <div>
@@ -109,8 +129,8 @@ export function ArchiveCharactersPage() {
             <dd>{String(catalog.works.length).padStart(3, "0")}</dd>
           </div>
           <div>
-            <dt>Tiers</dt>
-            <dd>03</dd>
+            <dt>Tags</dt>
+            <dd>{String(tags.length).padStart(2, "0")}</dd>
           </div>
         </dl>
       }
@@ -136,43 +156,86 @@ export function ArchiveCharactersPage() {
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Filter by name"
+            placeholder="Filter by name or tag"
           />
         </label>
       </div>
 
+      {tags.length > 0 ? (
+        <div className="u-dir-tagbar" role="group" aria-label="Filter characters by tag">
+          <span className="u-dir-tagbar-label">
+            <TagIcon aria-hidden="true" />
+            Tags
+          </span>
+          <button
+            type="button"
+            className="u-tag-filter"
+            aria-pressed={activeTag === ""}
+            onClick={() => setTagFilter("")}
+          >
+            All
+          </button>
+          {tags.map((tag) => (
+            <button
+              key={tag}
+              type="button"
+              className="u-tag-filter"
+              aria-pressed={activeTag === tag}
+              onClick={() => setTagFilter(activeTag === tag ? "" : tag)}
+            >
+              #{tag}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
       {rows.length === 0 ? (
         <EmptyDirectory
           icon={<UsersIcon />}
-          title={catalog.works.length === 0 ? "No characters yet" : "No characters match"}
+          title={hasWorks ? "No characters match" : "No characters yet"}
           text={
-            catalog.works.length === 0
-              ? "Character profiles appear here once a collection is published. The layout is ready; the cast is intentionally empty."
-              : "Try a different name or switch the tier filter back to All."
+            hasWorks
+              ? "Try a different name, clear the tag filter, or switch the tier filter back to All."
+              : "Character profiles appear here once a collection is published. The layout is ready; the cast is intentionally empty."
           }
           cta={{ to: "/", label: "Back to the index" }}
         />
       ) : (
         <ul className="u-dir-list">
-          {rows.map((work, index) => (
-            <li key={work.id} className="u-dir-row">
-              <span className="u-dir-row-index">{String(index + 1).padStart(2, "0")}</span>
-              <span className={`u-dir-avatar ${TINT_CLASSES[index % 4]}`} aria-hidden="true">
-                <UserIcon />
-              </span>
-              <span className="u-dir-row-main">
-                <Link to={`/collection/${work.id}`} className="u-dir-row-title">
-                  {work.title}
-                </Link>
-                <span className="u-dir-row-meta">{work.creator}</span>
-              </span>
-              <TierBadge tier={work.tier} />
-              <span className="u-dir-row-views">
-                <EyeIcon className="u-mini-icon" />
-                {formatCount(work.views)}
-              </span>
-            </li>
-          ))}
+          {rows.map((work, index) => {
+            const cover = workCoverUrl(work);
+            const workTags = (work.tags ?? []).slice(0, 3);
+            return (
+              <li key={work.id} className="u-dir-row">
+                <span className="u-dir-row-index">{String(index + 1).padStart(2, "0")}</span>
+                <span
+                  className={`u-dir-avatar ${TINT_CLASSES[index % 4]}${
+                    cover ? " has-image" : ""
+                  }`}
+                >
+                  {cover ? (
+                    <CoverImage src={cover} alt={`${work.title} by ${work.creator}`} />
+                  ) : (
+                    <UserIcon aria-hidden="true" />
+                  )}
+                </span>
+                <span className="u-dir-row-main">
+                  <Link to={`/collection/${work.id}`} className="u-dir-row-title">
+                    {work.title}
+                  </Link>
+                  <span className="u-dir-row-meta">
+                    {work.creator}
+                    {workTags.length > 0 ? ` · ${workTags.map((tag) => `#${tag}`).join(" ")}` : ""}
+                  </span>
+                </span>
+                <TierBadge tier={work.tier} />
+                <span className="u-dir-row-views">
+                  <EyeIcon className="u-mini-icon" />
+                  {formatCount(work.views)}
+                </span>
+              </li>
+            );
+          })}
         </ul>
       )}
     </DirectoryShell>
@@ -183,40 +246,88 @@ export function ArchiveCharactersPage() {
 /* Cosplayers - creators behind the works                             */
 /* ------------------------------------------------------------------ */
 
+interface CreatorRow {
+  slug: string;
+  name: string;
+  works: number;
+  views: number;
+  cover?: string;
+  coverTitle?: string;
+}
+
+function buildCreators(catalog: ReturnType<typeof useCatalog>): CreatorRow[] {
+  const map = new Map<string, CreatorRow>();
+
+  catalog.creators.forEach((creator) => {
+    map.set(creator.name.toLowerCase(), {
+      slug: creator.slug,
+      name: creator.name,
+      works: creator.works,
+      views: creator.views,
+    });
+  });
+
+  catalog.works.forEach((work) => {
+    const key = work.creator.toLowerCase();
+    let row = map.get(key);
+    if (!row) {
+      row = { slug: key.replace(/[^a-z0-9]+/g, "-"), name: work.creator, works: 0, views: 0 };
+      map.set(key, row);
+    }
+    if (!row.cover) {
+      const cover = workCoverUrl(work);
+      if (cover) {
+        row.cover = cover;
+        row.coverTitle = work.title;
+      }
+    }
+  });
+
+  catalog.collections.forEach((collection) => {
+    const key = collection.creator.toLowerCase();
+    if (!map.has(key)) {
+      map.set(key, {
+        slug: key.replace(/[^a-z0-9]+/g, "-"),
+        name: collection.creator,
+        works: 0,
+        views: 0,
+      });
+    }
+  });
+
+  return [...map.values()].sort(
+    (a, b) => b.works - a.works || a.name.localeCompare(b.name),
+  );
+}
+
 export function ArchiveCosplayersPage() {
   const catalog = useCatalog();
-
-  const creators =
-    catalog.creators.length > 0
-      ? catalog.creators
-      : catalog.collections.map((collection) => ({
-          slug: collection.creator.toLowerCase().replace(/\s+/g, "-"),
-          name: collection.creator,
-          works: collection.works,
-          views: collection.views,
-        }));
-
-  const deduped = Array.from(new Map(creators.map((c) => [c.slug, c])).values());
+  const creators = useMemo(() => buildCreators(catalog), [catalog]);
+  const totalWorks = creators.reduce((sum, creator) => sum + creator.works, 0);
 
   return (
     <DirectoryShell
       breadcrumb="Cosplayers"
       title="Cosplayers"
-      lede="The makers behind the archive: cosplayers, photographers and editors whose collections live here. Profiles stay empty until creators are onboarded."
+      lede={
+        creators.length > 0
+          ? "The makers behind the archive: cosplayers, photographers and editors whose works live here, with their covers, work counts and views."
+          : "The makers behind the archive: cosplayers, photographers and editors whose collections live here. Profiles stay empty until creators are onboarded."
+      }
       aside={
         <dl className="u-dir-stats">
           <div>
             <dt>Creators</dt>
-            <dd>{String(deduped.length).padStart(3, "0")}</dd>
+            <dd>{String(creators.length).padStart(3, "0")}</dd>
           </div>
           <div>
-            <dt>Open invites</dt>
-            <dd>00</dd>
+            <dt>Works</dt>
+            <dd>{String(totalWorks).padStart(3, "0")}</dd>
           </div>
         </dl>
       }
     >
-      {deduped.length === 0 ? (
+      {creators.length === 0 ? (
         <EmptyDirectory
           icon={<SparklesIcon />}
           title="No creators listed yet"
@@ -225,10 +336,25 @@ export function ArchiveCosplayersPage() {
         />
       ) : (
         <ul className="u-creator-grid">
-          {deduped.map((creator, index) => (
+          {creators.map((creator, index) => (
             <li key={creator.slug} className="u-creator-card">
-              <span className={`u-creator-avatar ${TINT_CLASSES[index % 4]}`} aria-hidden="true">
-                <UserIcon />
+              <span
+                className={`u-creator-avatar ${TINT_CLASSES[index % 4]}${
+                  creator.cover ? " has-image" : ""
+                }`}
+              >
+                {creator.cover ? (
+                  <CoverImage
+                    src={creator.cover}
+                    alt={
+                      creator.coverTitle
+                        ? `${creator.name} — cover from ${creator.coverTitle}`
+                        : `${creator.name} cover`
+                    }
+                  />
+                ) : (
+                  <UserIcon aria-hidden="true" />
+                )}
               </span>
               <span className="u-creator-card-name">{creator.name}</span>
               <span className="u-creator-card-meta">
@@ -252,13 +378,20 @@ export function ArchiveCosplayersPage() {
 export function ArchivePopularPage() {
   const catalog = useCatalog();
 
-  const ranked = catalog.works.slice().sort((a, b) => b.views - a.views).slice(0, 12);
+  const ranked = catalog.works
+    .slice()
+    .sort((a, b) => b.views - a.views || (b.addedAt ?? 0) - (a.addedAt ?? 0))
+    .slice(0, 12);
 
   return (
     <DirectoryShell
       breadcrumb="Popular"
       title="Popular"
-      lede="The most-viewed works this week, ranked by plays. The chart resets every Monday and stays empty until works are published."
+      lede={
+        ranked.length > 0
+          ? "The most-viewed works in the archive, ranked by views. Counts update as the catalog changes."
+          : "The most-viewed works this week, ranked by plays. The chart resets every Monday and stays empty until works are published."
+      }
       aside={
         <dl className="u-dir-stats">
           <div>
@@ -281,28 +414,35 @@ export function ArchivePopularPage() {
         />
       ) : (
         <ol className="u-chart">
-          {ranked.map((work, index) => (
-            <li key={work.id} className="u-chart-row">
-              <span className="u-chart-rank">{String(index + 1).padStart(2, "0")}</span>
-              <span className={`u-chart-thumb u-cover ${TINT_CLASSES[index % 4]}`}>
-                <span className="u-cover-mark" aria-hidden="true">
-                  <ImageIcon />
+          {ranked.map((work, index) => {
+            const cover = workCoverUrl(work);
+            return (
+              <li key={work.id} className="u-chart-row">
+                <span className="u-chart-rank">{String(index + 1).padStart(2, "0")}</span>
+                <span className={`u-chart-thumb u-cover ${TINT_CLASSES[index % 4]}`}>
+                  {cover ? (
+                    <CoverImage src={cover} alt={`${work.title} by ${work.creator}`} />
+                  ) : (
+                    <span className="u-cover-mark" aria-hidden="true">
+                      <ImageIcon />
+                    </span>
+                  )}
                 </span>
-              </span>
-              <span className="u-chart-info">
-                <Link to={`/collection/${work.id}`} className="u-chart-title">
-                  {work.title}
-                </Link>
-                <span className="u-chart-meta">
-                  {work.creator} · <TierBadge tier={work.tier} />
+                <span className="u-chart-info">
+                  <Link to={`/collection/${work.id}`} className="u-chart-title">
+                    {work.title}
+                  </Link>
+                  <span className="u-chart-meta">
+                    {work.creator} · <TierBadge tier={work.tier} />
+                  </span>
                 </span>
-              </span>
-              <span className="u-chart-views">
-                <EyeIcon className="u-mini-icon" />
-                {formatCount(work.views)}
-              </span>
-            </li>
-          ))}
+                <span className="u-chart-views">
+                  <EyeIcon className="u-mini-icon" />
+                  {formatCount(work.views)}
+                </span>
+              </li>
+            );
+          })}
         </ol>
       )}
     </DirectoryShell>
@@ -310,19 +450,26 @@ export function ArchivePopularPage() {
 }
 
 /* Small hook to keep the component tidy. */
-function useMemoRows(works: ArchiveWork[], filter: TierFilter, query: string) {
+function useMemoRows(
+  works: ArchiveWork[],
+  filter: TierFilter,
+  query: string,
+  tagFilter: string,
+) {
   const q = query.trim().toLowerCase();
   return useMemo(
     () =>
       works
         .filter((work) => filter === "all" || work.tier === filter)
+        .filter((work) => !tagFilter || (work.tags ?? []).includes(tagFilter))
         .filter(
           (work) =>
             !q ||
             work.title.toLowerCase().includes(q) ||
-            work.creator.toLowerCase().includes(q),
+            work.creator.toLowerCase().includes(q) ||
+            (work.tags ?? []).some((tag) => tag.toLowerCase().includes(q)),
         )
         .sort((a, b) => a.title.localeCompare(b.title)),
-    [works, filter, query, q],
+    [works, filter, query, tagFilter],
   );
 }

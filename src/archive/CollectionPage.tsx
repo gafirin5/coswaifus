@@ -13,17 +13,19 @@ import {
   UserIcon,
 } from "./ArchiveIcons";
 import {
+  CoverImage,
   GhostTag,
   SkeletonLine,
   TierBadge,
   formatCount,
+  photoImageUrl,
   serial,
+  workCoverUrl,
 } from "./ArchiveBits";
 import {
   RELATED_CARDS,
   STRIP_THUMBS,
   TIER_LABEL,
-  type ArchiveCollection,
   type ArchiveWork,
   type Tier,
 } from "./archiveData";
@@ -39,13 +41,20 @@ const TIER_ORDER: Tier[] = ["innocent", "lewd", "sinful"];
 const TINT_CLASSES = ["u-tint-1", "u-tint-2", "u-tint-3", "u-tint-4"];
 const PLATE_PREVIEW = 8;
 
-interface PlateModel {
+interface GalleryPlate {
   key: string;
+  url: string;
   title: string;
+  alt: string;
   tier: Tier;
   views: number;
   tint: string;
-  workId?: string;
+  workId: string;
+  photoId: string;
+  originalName?: string;
+  width?: number;
+  height?: number;
+  addedAt?: number;
 }
 
 interface ResolvedDetail {
@@ -54,9 +63,17 @@ interface ResolvedDetail {
   title: string;
   creator: string;
   lede: string;
-  plates: PlateModel[];
+  tags: string[];
+  tierStats: Record<Tier, number>;
+  declaredTiers: Tier[];
+  plates: GalleryPlate[];
   related: ArchiveWork[];
   views: number;
+  worksCount: number;
+  photoCount: number;
+  updatedAt?: number;
+  collectionSlug?: string | null;
+  collectionTitle?: string;
 }
 
 function titleCase(slug: string | undefined): string {
@@ -68,43 +85,80 @@ function titleCase(slug: string | undefined): string {
     .join(" ");
 }
 
-function tierCounts(works: { tier: Tier }[]): Record<Tier, number> {
-  const counts: Record<Tier, number> = { innocent: 0, lewd: 0, sinful: 0 };
-  works.forEach((work) => {
-    counts[work.tier] += 1;
+function emptyTierStats(): Record<Tier, number> {
+  return { innocent: 0, lewd: 0, sinful: 0 };
+}
+
+function workPlates(
+  work: ArchiveWork,
+  workIndex: number,
+  plateOffset = 0,
+  totalHint = 0,
+): GalleryPlate[] {
+  const photos = [...(work.photos ?? [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  return photos.map((photo, photoIndex) => {
+    const ordinal = plateOffset + photoIndex + 1;
+    const total = totalHint || photos.length;
+    return {
+      key: photo.id,
+      url: photo.url || photoImageUrl(photo),
+      title:
+        total > 1 ? `${work.title} · Plate ${serial(ordinal)}` : work.title,
+      alt: `${work.title} by ${work.creator} — plate ${ordinal} of ${total}`,
+      tier: work.tier,
+      views: work.views,
+      tint: TINT_CLASSES[(workIndex + photoIndex) % TINT_CLASSES.length],
+      workId: work.id,
+      photoId: photo.id,
+      originalName: photo.originalName,
+      width: photo.width,
+      height: photo.height,
+      addedAt: photo.addedAt,
+    };
   });
-  return counts;
 }
 
-function workPlates(work: ArchiveWork, index: number): PlateModel[] {
-  /* A work presents itself as a short plate run; each plate is derived from
-     its id + ordinal, so it is stable across renders and needs no assets. */
-  const count = 3;
-  return Array.from({ length: count }, (_, plateIndex) => ({
-    key: `${work.id}-${plateIndex}`,
-    title: `${work.title} · Plate ${serial(plateIndex + 1)}`,
-    tier: work.tier,
-    views: work.views,
-    tint: TINT_CLASSES[(index + plateIndex) % TINT_CLASSES.length],
-    workId: work.id,
-  }));
+function collectionPlates(members: ArchiveWork[]): GalleryPlate[] {
+  const total = members.reduce((sum, work) => sum + (work.photos?.length ?? 0), 0);
+  const plates: GalleryPlate[] = [];
+  members.forEach((work, workIndex) => {
+    const next = workPlates(work, workIndex, plates.length, total);
+    plates.push(...next);
+  });
+  return plates;
 }
 
-function collectionPlates(
-  collection: ArchiveCollection,
-  catalogWorks: ArchiveWork[],
-  index: number,
-): PlateModel[] {
-  const own = catalogWorks.filter((work) => work.creator === collection.creator);
-  const source = own.length > 0 ? own : catalogWorks;
-  return source.slice(0, PLATE_PREVIEW).map((work, plateIndex) => ({
-    key: `${collection.slug}-${work.id}-${plateIndex}`,
-    title: work.title,
-    tier: work.tier,
-    views: work.views,
-    tint: TINT_CLASSES[(index + plateIndex) % TINT_CLASSES.length],
-    workId: work.id,
-  }));
+function relatedForWork(work: ArchiveWork, catalog: ReturnType<typeof useCatalog>): ArchiveWork[] {
+  return catalog.works
+    .filter((item) => item.id !== work.id)
+    .map((item, index) => {
+      let score = 0;
+      if (item.creator.toLowerCase() === work.creator.toLowerCase()) score += 4;
+      if (work.collectionSlug && item.collectionSlug === work.collectionSlug) score += 3;
+      if (item.tier === work.tier) score += 1;
+      return { item, index, score };
+    })
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .slice(0, RELATED_CARDS)
+    .map((entry) => entry.item);
+}
+
+function relatedForCollection(
+  collectionSlug: string,
+  members: ArchiveWork[],
+  catalog: ReturnType<typeof useCatalog>,
+): ArchiveWork[] {
+  const memberIds = new Set(members.map((work) => work.id));
+  return catalog.works
+    .filter((item) => !memberIds.has(item.id) && item.collectionSlug !== collectionSlug)
+    .map((item, index) => {
+      let score = 0;
+      if (members.some((m) => m.creator.toLowerCase() === item.creator.toLowerCase())) score += 2;
+      return { item, index, score };
+    })
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .slice(0, RELATED_CARDS)
+    .map((entry) => entry.item);
 }
 
 function resolveDetail(
@@ -117,40 +171,82 @@ function resolveDetail(
   if (work) {
     const index = catalog.works.indexOf(work);
     const plates = workPlates(work, index);
+    const tierStats = emptyTierStats();
+    tierStats[work.tier] = 1;
+    const collection = work.collectionSlug
+      ? catalog.collections.find((item) => item.slug === work.collectionSlug)
+      : undefined;
+    const description = (work.description ?? "").trim();
     return {
       kind: "work",
       id: work.id,
       title: work.title,
       creator: work.creator,
-      lede: `A fictional character work by ${work.creator}, collected as a short plate run and filed under the ${TIER_LABEL[work.tier]} tier.`,
+      lede:
+        description ||
+        `A fictional character work by ${work.creator}, filed under the ${TIER_LABEL[work.tier]} tier${work.tags?.length ? ` and tagged ${work.tags.map((tag) => `#${tag}`).join(", ")}` : ""}.`,
+      tags: work.tags ?? [],
+      tierStats,
+      declaredTiers: [work.tier],
       plates,
-      related: catalog.works.filter((item) => item.id !== work.id).slice(0, RELATED_CARDS),
+      related: relatedForWork(work, catalog),
       views: work.views,
+      worksCount: 1,
+      photoCount: plates.length,
+      updatedAt: work.updatedAt ?? work.addedAt,
+      collectionSlug: work.collectionSlug ?? null,
+      collectionTitle: collection?.title,
     };
   }
 
   const collection = catalog.collections.find((item) => item.slug === slug);
   if (collection) {
-    const index = catalog.collections.indexOf(collection);
-    const plates = collectionPlates(collection, catalog.works, index);
-    const relatedWorks = catalog.works.filter(
-      (item) => item.creator !== collection.creator,
+    const members = catalog.works.filter(
+      (item) => item.collectionSlug === collection.slug,
     );
+    const plates = collectionPlates(members);
+    const tierStats = emptyTierStats();
+    members.forEach((member) => {
+      tierStats[member.tier] += 1;
+    });
+    const worksCount = members.length || collection.works || 0;
+    const views = members.length
+      ? members.reduce((sum, member) => sum + (member.views || 0), 0)
+      : collection.views || 0;
+    const description = (collection.description ?? "").trim();
+    const tierCount = collection.tiers?.length || 1;
     return {
       kind: "collection",
       id: collection.slug,
       title: collection.title,
       creator: collection.creator,
-      lede: `${collection.title} gathers ${collection.works} fictional character works by ${collection.creator}, spanning ${collection.tiers.length || 1} tier${collection.tiers.length === 1 ? "" : "s"}.`,
+      lede:
+        description ||
+        `${collection.title} gathers ${worksCount} fictional character work${worksCount === 1 ? "" : "s"} by ${collection.creator}, spanning ${tierCount} tier${tierCount === 1 ? "" : "s"}.`,
+      tags: collection.tags ?? [],
+      tierStats,
+      declaredTiers: collection.tiers ?? [],
       plates,
-      related: (relatedWorks.length > 0 ? relatedWorks : catalog.works)
-        .filter((item) => !collection.tiers.includes(item.tier) || item.creator !== collection.creator)
-        .slice(0, RELATED_CARDS),
-      views: collection.views,
+      related: relatedForCollection(collection.slug, members, catalog),
+      views,
+      worksCount,
+      photoCount: plates.length,
+      updatedAt: collection.updatedAt ?? collection.addedAt,
     };
   }
 
   return null;
+}
+
+function formatDate(timestamp: number | undefined): string {
+  if (!timestamp || !Number.isFinite(timestamp)) return "—";
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
 }
 
 export default function CollectionPage() {
@@ -214,7 +310,6 @@ export default function CollectionPage() {
   }
 
   const title = detail?.title ?? titleCase(slug);
-  const tierStats = tierCounts(detail?.plates ?? []);
 
   /* Arrow keys drive the stage whenever the viewer is on screen and the
      fullscreen dialog is closed, unless the user is typing in a field. */
@@ -257,7 +352,6 @@ export default function CollectionPage() {
         <PopulatedDetail
           detail={detail}
           saved={saved}
-          tierStats={tierStats}
           activePlate={activePlate}
           plateTotal={plateTotal}
           safeIndex={safeIndex}
@@ -294,7 +388,6 @@ export default function CollectionPage() {
 function PopulatedDetail({
   detail,
   saved,
-  tierStats,
   activePlate,
   plateTotal,
   safeIndex,
@@ -308,11 +401,10 @@ function PopulatedDetail({
 }: {
   detail: ResolvedDetail;
   saved: boolean;
-  tierStats: Record<Tier, number>;
-  activePlate: PlateModel | null;
+  activePlate: GalleryPlate | null;
   plateTotal: number;
   safeIndex: number;
-  plates: PlateModel[];
+  plates: GalleryPlate[];
   onPrev: () => void;
   onNext: () => void;
   onSelect: (index: number) => void;
@@ -320,24 +412,31 @@ function PopulatedDetail({
   onSave: () => void;
   onCopy: () => void;
 }) {
-  const activeTiers = TIER_ORDER.filter((tier) => tierStats[tier] > 0);
+  const activeTiers = TIER_ORDER.filter((tier) => detail.tierStats[tier] > 0);
+  const declared = detail.declaredTiers.length
+    ? TIER_ORDER.filter((tier) => detail.declaredTiers.includes(tier))
+    : TIER_ORDER;
+  const displayTiers = activeTiers.length > 0 ? activeTiers : declared;
+  const primaryMetricLabel = detail.kind === "collection" ? "Works" : "Plates";
+  const primaryMetricValue =
+    detail.kind === "collection" ? detail.worksCount : plateTotal;
 
   return (
     <>
       <header className="ud-hero">
         <div className="ud-hero-grid">
           <div className="ud-hero-main">
+            <h1 className="ud-title">{detail.title}</h1>
+
             <div className="ud-chips">
-              {(activeTiers.length > 0 ? activeTiers : TIER_ORDER).map((tier) => (
+              {displayTiers.map((tier) => (
                 <span key={tier} className={`ud-chip is-${tier}`}>
                   <span className="ud-dot" aria-hidden="true" />
                   {TIER_LABEL[tier]}
-                  <span className="ud-chip-count">{tierStats[tier]}</span>
+                  <span className="ud-chip-count">{detail.tierStats[tier]}</span>
                 </span>
               ))}
             </div>
-
-            <h1 className="ud-title">{detail.title}</h1>
 
             <div className="ud-creator">
               <span className="u-avatar" aria-hidden="true">
@@ -353,21 +452,29 @@ function PopulatedDetail({
 
             <p className="ud-lede">{detail.lede}</p>
 
-            <div className="ud-tags" aria-label="Tiers in this entry">
-              {activeTiers.map((tier) => (
-                <span key={tier} className="ud-tag is-filled">
-                  <TagIcon className="ud-tag-icon" />
-                  {TIER_LABEL[tier]}
-                </span>
-              ))}
+            <div className="ud-tags" aria-label="Tags">
+              {detail.tags.length > 0 ? (
+                detail.tags.map((tag) => (
+                  <Link
+                    key={tag}
+                    to={`/?q=${encodeURIComponent(tag)}`}
+                    className="ud-tag is-filled"
+                  >
+                    <TagIcon className="ud-tag-icon" />
+                    {tag}
+                  </Link>
+                ))
+              ) : (
+                <span className="ud-tag">No tags yet</span>
+              )}
             </div>
           </div>
 
           <div className="ud-hero-side">
             <dl className="ud-metrics">
               <div className="ud-metric">
-                <dt>Plates</dt>
-                <dd>{serial(plateTotal)}</dd>
+                <dt>{primaryMetricLabel}</dt>
+                <dd>{serial(primaryMetricValue)}</dd>
               </div>
               <div className="ud-metric">
                 <dt>
@@ -408,33 +515,43 @@ function PopulatedDetail({
               <h2 id="ud-viewer-title">Viewer</h2>
               <span className="ud-pill">{plateTotal}</span>
             </div>
-            <span className="ud-sec-meta">Arrow keys · Esc to close</span>
+            <span className="ud-sec-meta">
+              {plateTotal > 0 ? "Arrow keys · Esc to close" : "Awaiting photos"}
+            </span>
           </div>
 
           <section aria-labelledby="ud-viewer-title">
             <div className="ud-stage-frame">
               <div className="ud-stage-shell">
-                <div
-                  className={`u-cover ${activePlate?.tint ?? "u-tint-1"} ud-stage`}
-                  role="img"
-                  aria-label={activePlate ? activePlate.title : "No plate selected"}
-                >
-                  <span className="u-cover-ring" aria-hidden="true" />
-                  <span className="u-cover-mark" aria-hidden="true">
-                    <ImageIcon />
-                  </span>
-                  {activePlate ? (
+                {activePlate ? (
+                  <div className={`u-cover ${activePlate.tint} ud-stage ud-stage-photo`}>
+                    <img
+                      className="ud-stage-img"
+                      src={activePlate.url}
+                      alt={activePlate.alt}
+                      loading="eager"
+                      decoding="async"
+                    />
                     <span className="ud-stage-tier">
                       <TierBadge tier={activePlate.tier} />
                     </span>
-                  ) : null}
-                  <span className="ud-stage-index" aria-hidden="true">
-                    {serial(safeIndex + 1)}
-                  </span>
-                  <span className="u-cover-label">
-                    {activePlate ? "No image · local preview" : "No plate"}
-                  </span>
-                </div>
+                    <span className="ud-stage-index" aria-hidden="true">
+                      {serial(safeIndex + 1)}
+                    </span>
+                  </div>
+                ) : (
+                  <div
+                    className="u-cover u-tint-2 ud-stage"
+                    role="img"
+                    aria-label={`No photos in ${detail.title} yet`}
+                  >
+                    <span className="u-cover-ring" aria-hidden="true" />
+                    <span className="u-cover-mark" aria-hidden="true">
+                      <ImageIcon />
+                    </span>
+                    <span className="u-cover-label">No photos yet</span>
+                  </div>
+                )}
                 <button
                   type="button"
                   className="ud-stage-expand"
@@ -449,19 +566,19 @@ function PopulatedDetail({
                 <button
                   type="button"
                   className="ud-stage-btn"
-                  disabled={safeIndex <= 0}
+                  disabled={plateTotal <= 1}
                   aria-label="Previous plate"
                   onClick={onPrev}
                 >
                   <ChevronLeftIcon />
                 </button>
                 <span className="ud-stage-count" aria-live="polite">
-                  <b>{safeIndex + 1}</b> / {plateTotal}
+                  <b>{plateTotal === 0 ? 0 : safeIndex + 1}</b> / {plateTotal}
                 </span>
                 <button
                   type="button"
                   className="ud-stage-btn"
-                  disabled={safeIndex >= plateTotal - 1}
+                  disabled={plateTotal <= 1}
                   aria-label="Next plate"
                   onClick={onNext}
                 >
@@ -470,26 +587,40 @@ function PopulatedDetail({
               </div>
             </div>
 
-            <ul className="ud-strip" aria-label="Plate thumbnails">
-              {plates.map((plate, plateIndex) => (
-                <li key={plate.key}>
-                  <button
-                    type="button"
-                    className={`ud-strip-item u-cover ${plate.tint}${
-                      plateIndex === safeIndex ? " is-current" : ""
-                    }`}
-                    aria-label={`Show plate ${plateIndex + 1}: ${plate.title}`}
-                    aria-pressed={plateIndex === safeIndex}
-                    onClick={() => onSelect(plateIndex)}
-                  >
-                    <ImageIcon />
-                    <span className="ud-strip-no" aria-hidden="true">
-                      {serial(plateIndex + 1)}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            {plates.length > 0 ? (
+              <ul className="ud-strip" aria-label="Plate thumbnails">
+                {plates.map((plate, plateIndex) => (
+                  <li key={plate.key}>
+                    <button
+                      type="button"
+                      className={`ud-strip-item u-cover ${plate.tint}${
+                        plateIndex === safeIndex ? " is-current" : ""
+                      }`}
+                      aria-label={`Show plate ${plateIndex + 1}: ${plate.title}`}
+                      aria-pressed={plateIndex === safeIndex}
+                      onClick={() => onSelect(plateIndex)}
+                    >
+                      <img
+                        className="ud-strip-img"
+                        src={plate.url}
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                      />
+                      <span className="ud-strip-no" aria-hidden="true">
+                        {serial(plateIndex + 1)}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="ud-empty-note ud-viewer-empty">
+                {detail.kind === "collection"
+                  ? "No photos have been published in this collection yet."
+                  : "No photos have been uploaded for this work yet."}
+              </p>
+            )}
           </section>
 
           <section className="ud-gallery" aria-labelledby="ud-gallery-title">
@@ -501,31 +632,54 @@ function PopulatedDetail({
               </div>
               <span className="ud-sec-meta">{detail.creator}</span>
             </div>
-            <ul className="ud-grid" aria-label="All plates">
-              {plates.map((plate, plateIndex) => (
-                <li key={plate.key}>
-                  <button
-                    type="button"
-                    className={`ud-plate u-cover ${plate.tint}${
-                      plateIndex === safeIndex ? " is-current" : ""
-                    }`}
-                    aria-label={`Open plate ${plateIndex + 1}: ${plate.title}`}
-                    aria-pressed={plateIndex === safeIndex}
-                    onClick={() => onSelect(plateIndex)}
-                  >
-                    <span className="ud-plate-tier">
-                      <TierBadge tier={plate.tier} />
-                    </span>
-                    <span className="ud-plate-index">{serial(plateIndex + 1)}</span>
-                    <span className="ud-plate-hover">
-                      <span>
-                        <ImageIcon />
+            {plates.length > 0 ? (
+              <ul className="ud-grid" aria-label="All plates">
+                {plates.map((plate, plateIndex) => (
+                  <li key={plate.key}>
+                    <button
+                      type="button"
+                      className={`ud-plate u-cover ${plate.tint}${
+                        plateIndex === safeIndex ? " is-current" : ""
+                      }`}
+                      aria-label={`Open plate ${plateIndex + 1}: ${plate.title}`}
+                      aria-pressed={plateIndex === safeIndex}
+                      onClick={() => onSelect(plateIndex)}
+                    >
+                      <img
+                        className="ud-plate-img"
+                        src={plate.url}
+                        alt={plate.alt}
+                        loading="lazy"
+                        decoding="async"
+                      />
+                      <span className="ud-plate-tier">
+                        <TierBadge tier={plate.tier} />
                       </span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+                      <span className="ud-plate-index">{serial(plateIndex + 1)}</span>
+                      <span className="ud-plate-hover" aria-hidden="true">
+                        <span>
+                          <ImageIcon />
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="ud-gallery-empty" role="status">
+                <span className="ud-gallery-empty-icon" aria-hidden="true">
+                  <ImageIcon />
+                </span>
+                <div>
+                  <h3>No photos yet</h3>
+                  <p>
+                    {detail.kind === "collection"
+                      ? "Works filed in this collection have not published any images yet."
+                      : "This work has no uploaded images yet. Photos will appear here once they are added in Studio."}
+                  </p>
+                </div>
+              </div>
+            )}
           </section>
         </div>
 
@@ -560,7 +714,7 @@ function PopulatedDetail({
                 <span key={tier} className="ud-legend-item">
                   <span className={`ud-dot is-${tier}`} aria-hidden="true" />
                   {TIER_LABEL[tier]}
-                  <small>{tierStats[tier]}</small>
+                  <small>{detail.tierStats[tier]}</small>
                 </span>
               ))}
             </div>
@@ -569,11 +723,15 @@ function PopulatedDetail({
           <div className="ud-rail-block">
             <h3>Tags</h3>
             <div className="ud-tags">
-              {activeTiers.length > 0 ? (
-                activeTiers.map((tier) => (
-                  <span key={tier} className="ud-tag is-filled">
-                    {TIER_LABEL[tier]}
-                  </span>
+              {detail.tags.length > 0 ? (
+                detail.tags.map((tag) => (
+                  <Link
+                    key={tag}
+                    to={`/?q=${encodeURIComponent(tag)}`}
+                    className="ud-tag is-filled"
+                  >
+                    {tag}
+                  </Link>
                 ))
               ) : (
                 <span className="ud-tag">No tags yet</span>
@@ -592,6 +750,22 @@ function PopulatedDetail({
                 <dt>Creator</dt>
                 <dd>{detail.creator}</dd>
               </div>
+              {detail.kind === "collection" ? (
+                <div>
+                  <dt>Works</dt>
+                  <dd>{detail.worksCount}</dd>
+                </div>
+              ) : null}
+              {detail.collectionSlug ? (
+                <div>
+                  <dt>Collection</dt>
+                  <dd>
+                    <Link to={`/collection/${detail.collectionSlug}`} className="u-link">
+                      {detail.collectionTitle || detail.collectionSlug}
+                    </Link>
+                  </dd>
+                </div>
+              ) : null}
               <div>
                 <dt>Plates</dt>
                 <dd>{plateTotal}</dd>
@@ -599,6 +773,10 @@ function PopulatedDetail({
               <div>
                 <dt>Views</dt>
                 <dd>{formatCount(detail.views)}</dd>
+              </div>
+              <div>
+                <dt>Updated</dt>
+                <dd>{formatDate(detail.updatedAt)}</dd>
               </div>
               <div>
                 <dt>Content</dt>
@@ -646,6 +824,7 @@ function PopulatedDetail({
 }
 
 function RelatedCard({ work, index }: { work: ArchiveWork; index: number }) {
+  const cover = workCoverUrl(work);
   return (
     <article className="ud-related-card u-card-real">
       <Link
@@ -654,13 +833,18 @@ function RelatedCard({ work, index }: { work: ArchiveWork; index: number }) {
         aria-label={`Open ${work.title}`}
       >
         <div className={`u-cover ${TINT_CLASSES[index % TINT_CLASSES.length]}`}>
-          <span className="u-cover-tier">
+          <span className="ud-cover-tier">
             <TierBadge tier={work.tier} />
           </span>
-          <span className="u-cover-mark" aria-hidden="true">
-            <ImageIcon />
-          </span>
-          <span className="u-cover-label">No image</span>
+          <CoverImage src={cover} alt={`${work.title} by ${work.creator}`} />
+          {!cover ? (
+            <>
+              <span className="u-cover-mark" aria-hidden="true">
+                <ImageIcon />
+              </span>
+              <span className="u-cover-label">No image</span>
+            </>
+          ) : null}
         </div>
         <span className="ud-related-title">{work.title}</span>
         <span className="ud-related-meta">
@@ -1003,8 +1187,8 @@ function PlateLightbox({
   onPrev,
   onNext,
 }: {
-  plate: PlateModel;
-  plates: PlateModel[];
+  plate: GalleryPlate;
+  plates: GalleryPlate[];
   safeIndex: number;
   onClose: () => void;
   onPrev: () => void;
@@ -1066,6 +1250,8 @@ function PlateLightbox({
     return () => document.removeEventListener("keydown", handleKey);
   }, [onClose, onPrev, onNext]);
 
+  const onlyOne = plates.length <= 1;
+
   return (
     <div className="ud-lightbox" onClick={onClose}>
       <div
@@ -1095,30 +1281,27 @@ function PlateLightbox({
             type="button"
             className="ud-lightbox-btn ud-lightbox-prev"
             aria-label="Previous plate"
-            disabled={safeIndex <= 0}
+            disabled={onlyOne}
             onClick={onPrev}
           >
             <ChevronLeftIcon />
           </button>
-          <div
-            className={`u-cover ${plate.tint} ud-lightbox-plate`}
-            role="img"
-            aria-label={plate.title}
-          >
-            <span className="u-cover-ring" aria-hidden="true" />
-            <span className="u-cover-mark" aria-hidden="true">
-              <ImageIcon />
-            </span>
+          <div className={`u-cover ${plate.tint} ud-lightbox-plate`}>
+            <img
+              className="ud-lightbox-img"
+              src={plate.url}
+              alt={plate.alt}
+              decoding="async"
+            />
             <span className="ud-stage-tier">
               <TierBadge tier={plate.tier} />
             </span>
-            <span className="u-cover-label">No image · local preview</span>
           </div>
           <button
             type="button"
             className="ud-lightbox-btn ud-lightbox-next"
             aria-label="Next plate"
-            disabled={safeIndex >= plates.length - 1}
+            disabled={onlyOne}
             onClick={onNext}
           >
             <ChevronRightIcon />
@@ -1126,6 +1309,7 @@ function PlateLightbox({
         </div>
         <p className="ud-lightbox-caption" aria-live="polite">
           {plate.title}
+          {plate.width && plate.height ? ` · ${plate.width} × ${plate.height}` : ""}
         </p>
       </div>
     </div>

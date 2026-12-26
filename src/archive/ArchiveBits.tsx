@@ -1,9 +1,12 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { EyeIcon, ImageIcon, StarIcon } from "./ArchiveIcons";
 import { isFavorite, pushToast, toggleFavorite, useFavorites } from "./archiveStore";
+import { coverUrl, mediaUrl } from "./archiveApi";
 import {
   TIER_LABEL,
+  type ArchiveCollection,
+  type ArchivePhoto,
   type ArchiveWork,
   type Tier,
   type TierFilter,
@@ -178,9 +181,65 @@ export function FavoriteButton({
 
 const WORK_TINTS = ["u-tint-1", "u-tint-2", "u-tint-3", "u-tint-4"];
 
+/* Resolve the media URL of a single uploaded photo. */
+export function photoImageUrl(photo: ArchivePhoto): string {
+  return photo.url || mediaUrl(photo.file);
+}
+
+/* Public URL for a work's cover (chosen cover, then first photo). */
+export function workCoverUrl(work: ArchiveWork): string | undefined {
+  return coverUrl(work);
+}
+
+/* Public cover for a collection: first member work with an image. */
+export function collectionCoverUrl(
+  collection: ArchiveCollection,
+  works: ArchiveWork[],
+): string | undefined {
+  const members = works
+    .filter((work) => work.collectionSlug === collection.slug)
+    .map((work) => workCoverUrl(work))
+    .filter((url): url is string => Boolean(url));
+  return members[0];
+}
+
+/*
+ * Real uploaded image inside a `.u-cover` container. Falls back to the
+ * container's gradient placeholder if the image fails to load, so offline and
+ * broken-media cases never leave a torn icon behind.
+ */
+export function CoverImage({
+  src,
+  alt,
+  className = "",
+  eager = false,
+}: {
+  src?: string;
+  alt: string;
+  className?: string;
+  eager?: boolean;
+}) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+  if (!src || failed) return null;
+  return (
+    <img
+      src={src}
+      alt={alt}
+      className={`u-cover-img ${className}`.trim()}
+      loading={eager ? "eager" : "lazy"}
+      decoding="async"
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
 /* A populated work card (used when fixture data exists). Mirrors WorkCardSkeleton. */
 export function WorkCard({ work, index }: { work: ArchiveWork; index: number }) {
   const tint = WORK_TINTS[index % WORK_TINTS.length];
+  const cover = workCoverUrl(work);
   return (
     <article className="u-card u-card-real">
       <Link
@@ -193,10 +252,15 @@ export function WorkCard({ work, index }: { work: ArchiveWork; index: number }) 
           <span className="u-card-tier">
             <TierBadge tier={work.tier} />
           </span>
-          <span className="u-cover-mark" aria-hidden="true">
-            <ImageIcon />
-          </span>
-          <span className="u-cover-label">No image</span>
+          <CoverImage src={cover} alt={`${work.title} by ${work.creator}`} />
+          {!cover ? (
+            <>
+              <span className="u-cover-mark" aria-hidden="true">
+                <ImageIcon />
+              </span>
+              <span className="u-cover-label">No image</span>
+            </>
+          ) : null}
         </div>
         <div className="u-card-body">
           <span className="u-card-title">{work.title}</span>

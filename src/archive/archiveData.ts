@@ -1,6 +1,20 @@
 export type Tier = "innocent" | "lewd" | "sinful";
 export type TierFilter = "all" | Tier;
 
+/* One uploaded image belonging to a work. `file` is a generated basename
+ * served at `/media/<file>` (use `mediaUrl` from archiveApi.ts). */
+export interface ArchivePhoto {
+  id: string;
+  file: string;
+  originalName?: string;
+  width?: number;
+  height?: number;
+  addedAt: number;
+  order: number;
+  /* Present on API responses; same as `/media/<file>`. */
+  url?: string;
+}
+
 export interface ArchiveWork {
   id: string;
   title: string;
@@ -9,8 +23,15 @@ export interface ArchiveWork {
   views: number;
   /* Optional synthetic ordering hint used by the "Newest" sort. No dates ship. */
   addedAt?: number;
-  /* Reserved for a future locally-hosted cover. Never a hotlink. */
+  /* Locally-hosted cover path derived from coverPhotoId on API responses. Never a hotlink. */
   cover?: string;
+  /* Uploaded photos, ordered by `order`. Always present on API/catalog data. */
+  photos: ArchivePhoto[];
+  coverPhotoId?: string | null;
+  description?: string;
+  tags?: string[];
+  collectionSlug?: string | null;
+  updatedAt?: number;
 }
 
 export interface ArchiveCollection {
@@ -20,6 +41,11 @@ export interface ArchiveCollection {
   tiers: Tier[];
   works: number;
   views: number;
+  description?: string;
+  tags?: string[];
+  coverPhotoId?: string | null;
+  addedAt?: number;
+  updatedAt?: number;
 }
 
 export interface ArchiveCreator {

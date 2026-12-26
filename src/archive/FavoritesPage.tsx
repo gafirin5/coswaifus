@@ -10,7 +10,13 @@ import {
   TagIcon,
   UserIcon,
 } from "./ArchiveIcons";
-import { TierBadge, formatCount } from "./ArchiveBits";
+import {
+  CoverImage,
+  TierBadge,
+  collectionCoverUrl,
+  formatCount,
+  workCoverUrl,
+} from "./ArchiveBits";
 import {
   type ArchiveCollection,
   type ArchiveWork,
@@ -66,6 +72,7 @@ function RemoveFavoriteButton({ id, label }: { id: string; label: string }) {
 
 function SavedWorkCard({ item, index }: { item: Extract<SavedItem, { kind: "work" }>; index: number }) {
   const { work } = item;
+  const cover = workCoverUrl(work);
   return (
     <article className="ud-fav-card u-card-real">
       <Link
@@ -77,10 +84,15 @@ function SavedWorkCard({ item, index }: { item: Extract<SavedItem, { kind: "work
           <span className="u-cover-tier">
             <TierBadge tier={work.tier} />
           </span>
-          <span className="u-cover-mark" aria-hidden="true">
-            <ImageIcon />
-          </span>
-          <span className="u-cover-label">No image</span>
+          <CoverImage src={cover} alt={`${work.title} by ${work.creator}`} />
+          {!cover ? (
+            <>
+              <span className="u-cover-mark" aria-hidden="true">
+                <ImageIcon />
+              </span>
+              <span className="u-cover-label">No image</span>
+            </>
+          ) : null}
         </div>
         <span className="ud-fav-card-body">
           <span className="ud-fav-card-kind">Work</span>
@@ -103,11 +115,14 @@ function SavedWorkCard({ item, index }: { item: Extract<SavedItem, { kind: "work
 function SavedCollectionCard({
   item,
   index,
+  works,
 }: {
   item: Extract<SavedItem, { kind: "collection" }>;
   index: number;
+  works: ArchiveWork[];
 }) {
   const { collection } = item;
+  const cover = collectionCoverUrl(collection, works);
   return (
     <article className="ud-fav-card u-card-real">
       <Link
@@ -119,10 +134,15 @@ function SavedCollectionCard({
           <span className="u-cover-tier">
             <TierBadge tier={collectionTier(collection)} />
           </span>
-          <span className="u-cover-mark" aria-hidden="true">
-            <TagIcon />
-          </span>
-          <span className="u-cover-label">Collection</span>
+          <CoverImage src={cover} alt={`${collection.title} collection cover`} />
+          {!cover ? (
+            <>
+              <span className="u-cover-mark" aria-hidden="true">
+                <TagIcon />
+              </span>
+              <span className="u-cover-label">Collection</span>
+            </>
+          ) : null}
         </div>
         <span className="ud-fav-card-body">
           <span className="ud-fav-card-kind">Collection</span>
@@ -226,7 +246,7 @@ export default function FavoritesPage() {
                   </li>
                 ) : (
                   <li key={item.id}>
-                    <SavedCollectionCard item={item} index={index} />
+                    <SavedCollectionCard item={item} index={index} works={catalog.works} />
                   </li>
                 ),
               )}
