@@ -1,0 +1,30 @@
+{
+  "name": "cleanroom-video",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Clean-room video watch page + embeddable player prototype with synthetic dummy media.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 4173 --strictPort",
+    "serve": "node scripts/serve-dist.mjs",
+    "media": "bash scripts/generate-media.sh",
+    "verify": "node scripts/verify.mjs",
+    "check": "npm run build && npm run verify"
+  },
+  "dependencies": {
+    "hls.js": "^1.7.5",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "react-router-dom": "^7.9.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "playwright-core": "^1.56.0",
+    "typescript": "^5.9.0",
+    "vite": "^7.1.0"
+  }
+}
