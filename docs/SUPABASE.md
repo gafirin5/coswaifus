@@ -1,6 +1,6 @@
 # Coswaifus Archive — Supabase / PostgREST driver
 
-By default Umbra Archive reads and writes its catalog to `UMBRA_STORAGE_DIR/catalog.json`
+By default Coswaifus Archive reads and writes its catalog to `UMBRA_STORAGE_DIR/catalog.json`
 (plus uploaded images under `media/`). A second data driver keeps the same catalog
 semantics in Postgres through PostgREST:
 
