@@ -8,27 +8,52 @@ web
 
 ## Users
 
-Inferred from the brief: adults (18+) who browse an archive of fictional character works, plus the creators who would eventually publish collections. The current surface is a UI shell, so the primary job today is evaluating structure, hierarchy, and empty states rather than completing a real task.
+Adults (18+) who browse an archive of fictional character works, and the
+archive owner who publishes works, uploads photos and restores backups from the
+Studio at `/studio`.
 
 ## Product Purpose
 
-Umbra Archive is a dark, editorial gallery shell for character works: a collection grid, tier filters, a weekly chart, creator and collection pages. Success for this iteration means the empty archive still feels intentional, navigable, and complete.
+Umbra Archive is a dark, editorial gallery for character works: a collection
+grid with tier filters, search, sorting and pagination, plus creator,
+character, tag, popular and collection pages. Content comes from a small
+Express backend with a local catalog, image variants and backups.
 
 ## Positioning
 
-An archive treated like a printed art index: plate numbers, hairline rules, quiet typography, and deliberate empty states instead of a generic media grid.
+An archive treated like a printed art index: plate numbers, hairline rules,
+quiet typography, and deliberate empty states instead of a generic media grid.
 
 ## Operating Context
 
-A standalone Vite + React app served at the site root (`/`), split out of the DemoTube workspace into its own project. No backend, no real media, no account system. All content lists are intentionally empty and read from one data module (`src/archive/archiveData.ts`). Favorites and the demo sign-in live only in the browser's `localStorage`; there is no server account.
+One Node process (`server/index.mjs`) serves the built Vite + React SPA from
+`dist/`, the JSON API under `/api`, uploaded media under `/media`, and dynamic
+SEO endpoints (`/robots.txt`, `/sitemap.xml`, `/og/*`). The catalog and media
+live in `UMBRA_STORAGE_DIR` (default `./storage`); originals and variants can
+instead be kept in R2/S3 object storage. Favorites, the local demo session and
+the age-gate acknowledgement live in the browser's `localStorage`; admin
+publishing uses an `HttpOnly` session cookie plus a CSRF token.
 
 ## Capabilities and Constraints
 
-- Routes: `/` (home), `/collection/:slug`, `/favorites`, `/login`, `/cosplayers`, `/characters`, `/popular`, `/info`, `/tos`, `/contact`. Legacy `/archive` and `/archive/*` links redirect to the matching root route.
-- Empty-state placeholders only: gradient covers, skeleton lines, neutral tier badges (All / Innocent / Lewd / Sinful).
-- No real images, no external media or hotlinks, no third-party text or branding.
-- Data arrays and document lists are empty by design; filling `src/archive/archiveData.ts` is the only step needed to make the UI real.
-- Local demo state only: `umbra:archive:favorites`, `umbra:archive:session`, and an optional `umbra:archive:catalog` override for tests.
+- Routes: `/` (home), `/collection/:slug` (work id or collection slug),
+  `/cosplayers`, `/characters`, `/popular`, `/cosplayers/:slug`,
+  `/characters/:slug`, `/tags/:slug`, `/favorites`, `/login`, `/info`, `/tos`,
+  `/contact`, `/studio`, and an in-app 404 for unknown paths. Legacy `/archive`
+  and `/archive/*` links redirect to the matching root route.
+- Real media: uploads are stored byte-for-byte as originals and re-encoded into
+  responsive WebP variants (`sm`/`md`/`lg` = 480/960/1600 px, never upscaled).
+- Studio: create/edit/delete works and collections, upload/reorder/delete
+  photos, set covers, download and restore ZIP backups. Protected by a shared
+  admin password, CSRF-checked cookie sessions and per-IP login throttling.
+- Automatic scheduled backups and a manual backup download endpoint.
+- No third-party text, branding, trackers or external media hotlinks.
+- Local demo state only for browsing: `umbra:archive:favorites`,
+  `umbra:archive:session`, `umbra:archive:age-ok`, and an optional
+  `umbra:archive:catalog` override for tests/fixtures (never written by the app).
+- Security headers (CSP, frame denial, COOP, Permissions-Policy, HSTS over
+  HTTPS) are sent by the server; `/media/*` is served under a locked-down CSP
+  with `sandbox`.
 
 ## Brand Commitments
 
@@ -36,7 +61,8 @@ Placeholder brand name "Umbra Archive", invented for this shell. Voice is quiet,
 
 ## Evidence on Hand
 
-No real content, testimonials, or media. Placeholder copy and CSS-gradient covers only, by instruction.
+Real catalog content uploaded through the Studio, with generated covers and
+responsive variants. No real user accounts or testimonials.
 
 ## Product Principles
 
@@ -47,4 +73,7 @@ No real content, testimonials, or media. Placeholder copy and CSS-gradient cover
 
 ## Accessibility & Inclusion
 
-Keyboard-first navigation, a skip link, visible focus rings, semantic landmarks, one `h1` per page, labeled controls, and contrast checked with the Impeccable detector at desktop and mobile widths.
+Keyboard-first navigation, a skip link, visible focus rings, semantic
+landmarks, one `h1` per page, a focus-trapped mobile drawer and dialogs,
+`aria-expanded`/`aria-haspopup`/`aria-controls` on menus, labeled controls, and
+contrast checked with the Impeccable detector at desktop and mobile widths.

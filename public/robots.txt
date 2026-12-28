@@ -1,0 +1,16 @@
+# Umbra Archive — robots policy
+# Public base (placeholder; change when deploying to your own domain, see docs/SEO.md):
+#   https://5173-agrfd4r2h3vu7sblwthpo6miky.instabox.tech
+# The Sitemap line must be an absolute URL per the robots.txt spec.
+
+User-agent: *
+Allow: /
+Disallow: /studio
+Disallow: /studio/
+Disallow: /api/
+Disallow: /media/
+
+# Public pages that are thin/duplicative or account-only can be added here if needed.
+# Dynamic collection pages (/collection/:slug) stay crawlable via internal links.
+
+Sitemap: https://5173-agrfd4r2h3vu7sblwthpo6miky.instabox.tech/sitemap.xml

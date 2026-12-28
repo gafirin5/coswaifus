@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Umbra Archive static sitemap.
+  Public base (placeholder; change when deploying to your own domain, see docs/SEO.md):
+    https://5173-agrfd4r2h3vu7sblwthpo6miky.instabox.tech
+  Only static public routes are listed. /studio and /collection/:slug are excluded;
+  dynamic collection URLs need a server-generated sitemap (or sitemap index) later.
+  All lastmod values are the date this file was authored.
+-->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>https://5173-agrfd4r2h3vu7sblwthpo6miky.instabox.tech/</loc>
+    <lastmod>2026-12-27</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+  </url>
+  <url>
+    <loc>https://5173-agrfd4r2h3vu7sblwthpo6miky.instabox.tech/favorites</loc>
+    <lastmod>2026-12-27</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.3</priority>
+  </url>
+  <url>
+    <loc>https://5173-agrfd4r2h3vu7sblwthpo6miky.instabox.tech/login</loc>
+    <lastmod>2026-12-27</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.3</priority>
+  </url>
+  <url>
+    <loc>https://5173-agrfd4r2h3vu7sblwthpo6miky.instabox.tech/cosplayers</loc>
+    <lastmod>2026-12-27</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://5173-agrfd4r2h3vu7sblwthpo6miky.instabox.tech/characters</loc>
+    <lastmod>2026-12-27</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://5173-agrfd4r2h3vu7sblwthpo6miky.instabox.tech/popular</loc>
+    <lastmod>2026-12-27</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://5173-agrfd4r2h3vu7sblwthpo6miky.instabox.tech/info</loc>
+    <lastmod>2026-12-27</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
+    <loc>https://5173-agrfd4r2h3vu7sblwthpo6miky.instabox.tech/tos</loc>
+    <lastmod>2026-12-27</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.4</priority>
+  </url>
+  <url>
+    <loc>https://5173-agrfd4r2h3vu7sblwthpo6miky.instabox.tech/contact</loc>
+    <lastmod>2026-12-27</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.4</priority>
+  </url>
+</urlset>

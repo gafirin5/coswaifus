@@ -1,6 +1,18 @@
 export type Tier = "innocent" | "lewd" | "sinful";
 export type TierFilter = "all" | Tier;
 
+export type PhotoVariantTier = "sm" | "md" | "lg";
+
+/* One generated responsive WebP variant (served from `/media/<file>`). */
+export interface ArchivePhotoVariant {
+  file: string;
+  width: number;
+  height: number;
+  bytes?: number;
+  /* Present on API responses; same as `/media/<file>`. */
+  url?: string;
+}
+
 /* One uploaded image belonging to a work. `file` is a generated basename
  * served at `/media/<file>` (use `mediaUrl` from archiveApi.ts). */
 export interface ArchivePhoto {
@@ -9,6 +21,10 @@ export interface ArchivePhoto {
   originalName?: string;
   width?: number;
   height?: number;
+  bytes?: number;
+  /* Generated sm (~480w) / md (~960w) / lg (~1600w) WebP variants. */
+  variants?: Partial<Record<PhotoVariantTier, ArchivePhotoVariant>>;
+  dominantColor?: string;
   addedAt: number;
   order: number;
   /* Present on API responses; same as `/media/<file>`. */
@@ -19,6 +35,9 @@ export interface ArchiveWork {
   id: string;
   title: string;
   creator: string;
+  /* Optional character name. When absent, character profiles fall back to the
+   * collection title or a `character: <name>` tag (see archiveTaxonomy.ts). */
+  character?: string;
   tier: Tier;
   views: number;
   /* Optional synthetic ordering hint used by the "Newest" sort. No dates ship. */

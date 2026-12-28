@@ -19,7 +19,10 @@ import {
   TierBadge,
   formatCount,
   photoImageUrl,
+  photoLightboxUrl,
+  photoSrcSet,
   serial,
+  workCoverPhoto,
   workCoverUrl,
 } from "./ArchiveBits";
 import {
@@ -44,6 +47,8 @@ const PLATE_PREVIEW = 8;
 interface GalleryPlate {
   key: string;
   url: string;
+  srcSet?: string;
+  lightboxUrl: string;
   title: string;
   alt: string;
   tier: Tier;
@@ -102,6 +107,8 @@ function workPlates(
     return {
       key: photo.id,
       url: photo.url || photoImageUrl(photo),
+      srcSet: photoSrcSet(photo),
+      lightboxUrl: photoLightboxUrl(photo),
       title:
         total > 1 ? `${work.title} · Plate ${serial(ordinal)}` : work.title,
       alt: `${work.title} by ${work.creator} — plate ${ordinal} of ${total}`,
@@ -528,6 +535,10 @@ function PopulatedDetail({
                     <img
                       className="ud-stage-img"
                       src={activePlate.url}
+                      srcSet={activePlate.srcSet}
+                      sizes="(min-width: 1200px) 960px, 100vw"
+                      width={activePlate.width || undefined}
+                      height={activePlate.height || undefined}
                       alt={activePlate.alt}
                       loading="eager"
                       decoding="async"
@@ -603,6 +614,10 @@ function PopulatedDetail({
                       <img
                         className="ud-strip-img"
                         src={plate.url}
+                        srcSet={plate.srcSet}
+                        sizes="120px"
+                        width={plate.width || undefined}
+                        height={plate.height || undefined}
                         alt=""
                         loading="lazy"
                         decoding="async"
@@ -648,6 +663,10 @@ function PopulatedDetail({
                       <img
                         className="ud-plate-img"
                         src={plate.url}
+                        srcSet={plate.srcSet}
+                        sizes="(min-width: 900px) 300px, 45vw"
+                        width={plate.width || undefined}
+                        height={plate.height || undefined}
                         alt={plate.alt}
                         loading="lazy"
                         decoding="async"
@@ -825,6 +844,7 @@ function PopulatedDetail({
 
 function RelatedCard({ work, index }: { work: ArchiveWork; index: number }) {
   const cover = workCoverUrl(work);
+  const coverPhoto = workCoverPhoto(work);
   return (
     <article className="ud-related-card u-card-real">
       <Link
@@ -836,7 +856,11 @@ function RelatedCard({ work, index }: { work: ArchiveWork; index: number }) {
           <span className="ud-cover-tier">
             <TierBadge tier={work.tier} />
           </span>
-          <CoverImage src={cover} alt={`${work.title} by ${work.creator}`} />
+          <CoverImage
+            src={cover}
+            photo={coverPhoto}
+            alt={`${work.title} by ${work.creator}`}
+          />
           {!cover ? (
             <>
               <span className="u-cover-mark" aria-hidden="true">
@@ -1289,7 +1313,9 @@ function PlateLightbox({
           <div className={`u-cover ${plate.tint} ud-lightbox-plate`}>
             <img
               className="ud-lightbox-img"
-              src={plate.url}
+              src={plate.lightboxUrl}
+              width={plate.width || undefined}
+              height={plate.height || undefined}
               alt={plate.alt}
               decoding="async"
             />

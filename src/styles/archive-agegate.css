@@ -1,0 +1,220 @@
+/* ==========================================================================
+   Umbra Archive - 18+ age gate (src/archive/AgeGate.tsx)
+   Scoped entirely under .ag- so it never touches the archive design system.
+   Visual language mirrors the shell: near-black ground, 2px white chrome,
+   hard offset shadows, Manrope heavy weights.
+   ========================================================================== */
+
+.ag-root {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  overflow: hidden;
+}
+
+.ag-backdrop {
+  position: absolute;
+  inset: 0;
+  background: #0b0b0d;
+}
+
+.ag-dialog {
+  position: relative;
+  width: min(560px, 100%);
+  max-height: calc(100dvh - 48px);
+  overflow-y: auto;
+  color: #ffffff;
+  background: #25262b;
+  border: 2px solid #ffffff;
+  border-radius: 4px;
+  box-shadow: 10px 10px 0 #0b0b0d;
+  animation: ag-in 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ag-inner {
+  padding: clamp(22px, 4vw, 40px);
+}
+
+.ag-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.ag-eyebrow {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #f7cb46;
+}
+
+.ag-badge {
+  display: grid;
+  place-items: center;
+  flex: none;
+  min-width: 64px;
+  height: 40px;
+  padding: 0 12px;
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #14141a;
+  background: #fe90e8;
+  border: 2px solid #ffffff;
+  border-radius: 4px;
+  box-shadow: 2px 2px 0 #0b0b0d;
+}
+
+.ag-title {
+  margin: 0 0 14px;
+  font-size: clamp(28px, 5vw, 44px);
+  font-weight: 900;
+  line-height: 1.02;
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+
+.ag-copy {
+  margin: 0 0 24px;
+  max-width: 46ch;
+  font-size: 15px;
+  line-height: 1.55;
+  color: #d7d9de;
+  text-wrap: pretty;
+}
+
+.ag-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.ag-btn {
+  flex: 1 1 200px;
+  min-height: 52px;
+  padding: 12px 18px;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  text-align: center;
+  border: 2px solid #ffffff;
+  border-radius: 4px;
+  transition: transform 0.08s ease, box-shadow 0.08s ease;
+}
+
+.ag-btn:focus-visible {
+  outline: 3px solid #fe90e8;
+  outline-offset: 3px;
+}
+
+.ag-btn-primary {
+  color: #14141a;
+  background: #f7cb46;
+  box-shadow: 4px 4px 0 #0b0b0d;
+}
+
+.ag-btn-primary:hover {
+  transform: translate(-2px, -2px);
+  box-shadow: 6px 6px 0 #0b0b0d;
+}
+
+.ag-btn-primary:active {
+  transform: translate(2px, 2px);
+  box-shadow: 0 0 0 #0b0b0d;
+}
+
+.ag-btn-secondary {
+  color: #ffffff;
+  background: #2c2d33;
+  box-shadow: 4px 4px 0 #0b0b0d;
+}
+
+.ag-btn-secondary:hover {
+  background: #3a3b42;
+}
+
+.ag-btn-secondary:active {
+  transform: translate(2px, 2px);
+  box-shadow: 0 0 0 #0b0b0d;
+}
+
+.ag-legal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #949dad;
+}
+
+.ag-link {
+  color: #ffb8f0;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+.ag-link:focus-visible {
+  outline: 2px solid #fe90e8;
+  outline-offset: 2px;
+}
+
+.ag-reset {
+  color: #9ca3af;
+  font-weight: 600;
+}
+
+@keyframes ag-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ag-dialog {
+    animation: none;
+  }
+  .ag-btn {
+    transition: none;
+  }
+  .ag-btn-primary:hover,
+  .ag-btn-secondary:hover {
+    transform: none;
+  }
+}
+
+@media (max-width: 420px) {
+  .ag-root {
+    padding: 12px;
+  }
+  .ag-dialog {
+    max-height: calc(100dvh - 24px);
+    box-shadow: 6px 6px 0 #0b0b0d;
+  }
+  .ag-actions {
+    flex-direction: column;
+  }
+  .ag-btn {
+    flex: none;
+  }
+}

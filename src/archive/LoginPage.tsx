@@ -195,14 +195,21 @@ export default function LoginPage() {
           />
         ) : (
           <section className="ud-auth-card" aria-labelledby="ud-signin-title">
-            <h2 id="ud-signin-title">Sign in</h2>
-            <p>Enter any email and a password of {MIN_PASSWORD}+ characters to open a session.</p>
+            <h2 id="ud-signin-title">
+              <span className="ud-demo-badge">Demo sign-in</span>
+              Local demo sign-in
+            </h2>
+            <p>
+              Enter any email and a password of {MIN_PASSWORD}+ characters to open a local demo
+              session. Nothing is created on a server.
+            </p>
 
             <div className="ud-notice">
               <ShieldIcon />
               <span>
-                Local demo only. This session lives in your browser, there is no server account, and
-                no password is ever stored or sent.
+                Demo only. This session lives in this browser, there is no server account, and no
+                password is ever stored or sent. Publishing is separate — open the Studio and sign
+                in with the archive’s admin password.
               </span>
             </div>
 
@@ -338,7 +345,9 @@ export default function LoginPage() {
             </form>
 
             <p className="ud-auth-foot">
-              No account yet? <Link to="/">Browse first</Link> — sign-in is optional.
+              No account yet? <Link to="/">Browse first</Link> — this demo sign-in is optional.
+              Publishing is separate: <Link to="/studio">open the Studio</Link> with the admin
+              password.
             </p>
           </section>
         )}
@@ -360,10 +369,13 @@ function SignedInCard({
     <section className="ud-auth-card ud-signedin" aria-labelledby="ud-signedin-title">
       <span className="ud-signedin-badge">
         <CheckIcon />
-        Signed in
+        Demo session
       </span>
       <h2 id="ud-signedin-title">Welcome, {name}</h2>
-      <p>You’re signed in to this browser’s local demo session. Nothing is sent to a server.</p>
+      <p>
+        You’re signed in to this browser’s local demo session. Nothing is sent to a server, and this
+        is not an admin sign-in.
+      </p>
 
       <dl className="ud-signedin-meta">
         <div>
@@ -389,7 +401,15 @@ function SignedInCard({
           <HeartIcon />
           Your favorites
         </Link>
+        <Link to="/studio" className="u-btn u-btn-ghost">
+          <ShieldIcon />
+          Open Studio
+        </Link>
       </div>
+
+      <p className="ud-auth-foot">
+        The Studio is separate: it asks for the archive’s admin password, not this demo session.
+      </p>
 
       <button type="button" className="u-btn u-btn-ghost ud-signedin-logout" onClick={onLogout}>
         <LogoutIcon />

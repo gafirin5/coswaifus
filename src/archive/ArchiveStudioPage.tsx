@@ -7,14 +7,13 @@ import {
   type DragEvent,
   type FormEvent,
   type ReactNode,
-  type RefObject,
 } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowUpRightIcon,
   CheckIcon,
   ImageIcon,
-  LockIcon,
+  LogoutIcon,
   ShieldIcon,
   TagIcon,
   UmbraMark,
@@ -26,20 +25,18 @@ import {
   deleteCollection,
   deletePhoto,
   deleteWork,
-  getAdminToken,
+  adminLogout,
+  getAdminSession,
   reorderPhotos,
-  setAdminToken,
   setCover,
   updateCollection,
   updateWork,
   uploadPhotos,
+  ADMIN_UNAUTHORIZED_EVENT,
+  type AdminSession,
+  type RestoreSummary,
 } from "./archiveApi";
-import {
-  TierBadge,
-  formatCount,
-  photoImageUrl,
-  workCoverUrl,
-} from "./ArchiveBits";
+import { TierBadge, formatCount } from "./ArchiveBits";
 import {
   TIER_LABEL,
   type ArchiveCollection,
@@ -48,6 +45,15 @@ import {
   type Tier,
 } from "./archiveData";
 import { pushToast, refreshCatalog, useCatalog } from "./archiveStore";
+import BackupRestorePanel from "./studio/BackupRestorePanel";
+import { ConfirmDialog } from "./studio/StudioDialog";
+import {
+  CollectionCoverThumb,
+  StudioPhotoImage,
+  WorkCoverThumb,
+} from "./studio/StudioThumbs";
+import { formatBytes, formatDate, type FailureHandler } from "./studio/studioUtils";
+import StudioLogin, { StudioAuthCheck } from "./studio/StudioLogin";
 import "../styles/archive-studio.css";
 
 const TIERS: Tier[] = ["innocent", "lewd", "sinful"];
@@ -119,6 +125,18 @@ function UploadIcon() {
     </svg>
   );
 }
+function GripIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true">
+      <circle cx="9" cy="6" r="1.6" />
+      <circle cx="15" cy="6" r="1.6" />
+      <circle cx="9" cy="12" r="1.6" />
+      <circle cx="15" cy="12" r="1.6" />
+      <circle cx="9" cy="18" r="1.6" />
+      <circle cx="15" cy="18" r="1.6" />
+    </svg>
+  );
+}
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                            */
@@ -133,6 +151,18 @@ function errorMessage(err: unknown): string {
   }
   if (err instanceof DOMException && err.name === "AbortError") return "The request was cancelled.";
   return "Something went wrong. Please try again.";
+}
+
+function formatSessionExpiry(expiresAt?: string | null): string | null {
+  if (!expiresAt) return null;
+  const date = new Date(expiresAt);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
 }
 
 function parseTagsInput(value: string): string[] {
@@ -154,17 +184,6 @@ function slugifyTitle(text: string): string {
     .replace(/^-+|-+$/g, "")
     .slice(0, 60)
     .replace(/-+$/g, "");
-}
-
-function formatDate(timestamp: number | undefined): string {
-  if (!timestamp || !Number.isFinite(timestamp)) return "—";
-  const date = new Date(timestamp);
-  if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
 }
 
 function validateUploadFiles(files: File[]): string | null {
@@ -193,275 +212,11 @@ function publicCollectionPath(slug: string): string {
   return `/collection/${encodeURIComponent(slug)}`;
 }
 
-type FailureHandler = (
-  err: unknown,
-  retry?: () => void,
-  onError?: (message: string) => void,
-) => string | null;
-
 interface ConfirmOptions {
   title: string;
   body: ReactNode;
   confirmLabel: string;
   onConfirm: () => void;
-}
-
-/* ------------------------------------------------------------------ */
-/* Modal focus behavior                                                */
-/* ------------------------------------------------------------------ */
-
-function useModalFocus(
-  open: boolean,
-  onClose: () => void,
-  dialogRef: RefObject<HTMLDivElement | null>,
-  initialFocusRef?: RefObject<HTMLElement | null>,
-) {
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
-
-  useEffect(() => {
-    if (!open) return;
-    const opener = document.activeElement as HTMLElement | null;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const timer = window.setTimeout(() => {
-      const target =
-        initialFocusRef?.current ??
-        dialogRef.current?.querySelector<HTMLElement>(
-          "input, textarea, select, button:not([disabled]), a[href]",
-        );
-      target?.focus();
-    }, 0);
-
-    function handleKey(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        closeRef.current();
-        return;
-      }
-      if (event.key === "Tab" && dialogRef.current) {
-        const focusables = Array.from(
-          dialogRef.current.querySelectorAll<HTMLElement>(
-            "a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])",
-          ),
-        );
-        if (focusables.length === 0) return;
-        const first = focusables[0];
-        const last = focusables[focusables.length - 1];
-        const active = document.activeElement;
-        if (!dialogRef.current.contains(active)) {
-          event.preventDefault();
-          (event.shiftKey ? last : first).focus();
-        } else if (event.shiftKey && active === first) {
-          event.preventDefault();
-          last.focus();
-        } else if (!event.shiftKey && active === last) {
-          event.preventDefault();
-          first.focus();
-        }
-      }
-    }
-    document.addEventListener("keydown", handleKey);
-    return () => {
-      window.clearTimeout(timer);
-      document.body.style.overflow = previousOverflow;
-      document.removeEventListener("keydown", handleKey);
-      if (opener && document.contains(opener)) opener.focus();
-    };
-  }, [open, dialogRef, initialFocusRef]);
-}
-
-/* ------------------------------------------------------------------ */
-/* Confirm dialog                                                      */
-/* ------------------------------------------------------------------ */
-
-function ConfirmDialog({
-  open,
-  title,
-  body,
-  confirmLabel,
-  onConfirm,
-  onCancel,
-}: {
-  open: boolean;
-  title: string;
-  body: ReactNode;
-  confirmLabel: string;
-  onConfirm: () => void;
-  onCancel: () => void;
-}) {
-  const titleId = useId();
-  const bodyId = useId();
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const cancelRef = useRef<HTMLButtonElement>(null);
-  useModalFocus(open, onCancel, dialogRef, cancelRef);
-  if (!open) return null;
-
-  return (
-    <div
-      className="us-modal-overlay"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onCancel();
-      }}
-    >
-      <div
-        ref={dialogRef}
-        className="us-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={bodyId}
-      >
-        <h2 id={titleId} className="us-modal-title">
-          {title}
-        </h2>
-        <div id={bodyId} className="us-modal-body">
-          {body}
-        </div>
-        <div className="us-modal-actions">
-          <button
-            ref={cancelRef}
-            type="button"
-            className="u-btn u-btn-ghost us-btn-sm"
-            onClick={onCancel}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            className="u-btn us-btn-danger us-btn-sm"
-            onClick={onConfirm}
-          >
-            {confirmLabel}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Token dialog                                                        */
-/* ------------------------------------------------------------------ */
-
-function TokenDialog({
-  open,
-  error,
-  onClose,
-  onSaved,
-  onForget,
-}: {
-  open: boolean;
-  error: string | null;
-  onClose: () => void;
-  onSaved: (token: string) => void;
-  onForget: () => void;
-}) {
-  const titleId = useId();
-  const helpId = useId();
-  const errorId = useId();
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [value, setValue] = useState("");
-  const [localError, setLocalError] = useState<string | null>(null);
-  const [exists, setExists] = useState(false);
-
-  useEffect(() => {
-    if (open) {
-      setValue("");
-      setLocalError(null);
-      setExists(Boolean(getAdminToken()));
-    }
-  }, [open]);
-
-  useModalFocus(open, onClose, dialogRef, inputRef);
-  if (!open) return null;
-
-  const shownError = localError || error;
-
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const trimmed = value.trim();
-    if (!trimmed) {
-      setLocalError("Enter the admin token.");
-      inputRef.current?.focus();
-      return;
-    }
-    setLocalError(null);
-    onSaved(trimmed);
-  }
-
-  return (
-    <div
-      className="us-modal-overlay"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <div
-        ref={dialogRef}
-        className="us-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={helpId}
-      >
-        <div className="us-modal-head">
-          <span className="us-modal-icon" aria-hidden="true">
-            <LockIcon />
-          </span>
-          <div>
-            <h2 id={titleId} className="us-modal-title">
-              Admin token required
-            </h2>
-            <p id={helpId} className="us-modal-body">
-              This server has an admin token configured. Enter it to make changes. The token is
-              kept in this tab’s session storage only and is sent as an Authorization header.
-            </p>
-          </div>
-        </div>
-        <form className="us-token-form" onSubmit={handleSubmit} noValidate>
-          <div className="us-field">
-            <label htmlFor="us-token-input">Admin token</label>
-            <input
-              ref={inputRef}
-              id="us-token-input"
-              type="password"
-              autoComplete="off"
-              spellCheck={false}
-              value={value}
-              onChange={(event) => setValue(event.target.value)}
-              aria-invalid={shownError ? true : undefined}
-              aria-describedby={shownError ? errorId : helpId}
-              placeholder="Paste the token from UMBRA_ADMIN_TOKEN"
-            />
-          </div>
-          {shownError ? (
-            <p id={errorId} className="us-form-error" role="alert">
-              {shownError}
-            </p>
-          ) : null}
-          <div className="us-modal-actions">
-            {exists ? (
-              <button
-                type="button"
-                className="u-btn u-btn-ghost us-btn-sm"
-                onClick={onForget}
-              >
-                Forget token
-              </button>
-            ) : null}
-            <button type="button" className="u-btn u-btn-ghost us-btn-sm" onClick={onClose}>
-              Cancel
-            </button>
-            <button type="submit" className="u-btn u-btn-primary us-btn-sm">
-              Unlock studio
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -793,13 +548,12 @@ function PhotoManager({
   const inputId = useId();
   const helpId = useId();
   const errorId = useId();
+  const reorderHelpId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const managerRef = useRef<HTMLDivElement>(null);
-
-  const photos = useMemo(
-    () => [...(work.photos ?? [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
-    [work.photos],
-  );
+  const selectAllRef = useRef<HTMLInputElement>(null);
+  const dragIdRef = useRef<string | null>(null);
+  const photosRef = useRef<ArchivePhoto[]>([]);
 
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -807,11 +561,56 @@ function PhotoManager({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [photoBusy, setPhotoBusy] = useState<string | null>(null);
+  const [bulkBusy, setBulkBusy] = useState<"delete" | "move" | null>(null);
+  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
   const [pendingDelete, setPendingDelete] = useState<{ photo: ArchivePhoto; index: number } | null>(null);
+  const [pendingBulkDelete, setPendingBulkDelete] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [orderOverride, setOrderOverride] = useState<string[] | null>(null);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dropIndicator, setDropIndicator] = useState<{
+    photoId: string;
+    position: "before" | "after";
+  } | null>(null);
   const pendingFocusRef = useRef<{ kind: "photo"; photoId: string } | { kind: "first" } | null>(null);
 
+  const photos = useMemo(() => {
+    const base = [...(work.photos ?? [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    if (!orderOverride) return base;
+    const rank = new Map(orderOverride.map((id, index) => [id, index]));
+    return [...base].sort((a, b) => {
+      const ra = rank.get(a.id);
+      const rb = rank.get(b.id);
+      if (ra === undefined && rb === undefined) return 0;
+      if (ra === undefined) return 1;
+      if (rb === undefined) return -1;
+      return ra - rb;
+    });
+  }, [work.photos, orderOverride]);
+  photosRef.current = photos;
+
+  const busy = uploading || photoBusy !== null || bulkBusy !== null;
+  const selectedPhotos = useMemo(
+    () => photos.filter((photo) => selectedIds.has(photo.id)),
+    [photos, selectedIds],
+  );
+  const selectedCount = selectedPhotos.length;
+  const allSelected = photos.length > 0 && selectedCount === photos.length;
+  const singleSelected = selectedCount === 1 ? selectedPhotos[0] : null;
+  const currentIds = photos.map((photo) => photo.id);
+  const selectedOrderedIds = selectedPhotos.map((photo) => photo.id);
+  const unselectedIds = photos
+    .filter((photo) => !selectedIds.has(photo.id))
+    .map((photo) => photo.id);
+  const moveStartIds = [...selectedOrderedIds, ...unselectedIds];
+  const moveEndIds = [...unselectedIds, ...selectedOrderedIds];
+  const canMoveStart =
+    selectedCount > 0 && moveStartIds.some((id, index) => id !== currentIds[index]);
+  const canMoveEnd =
+    selectedCount > 0 && moveEndIds.some((id, index) => id !== currentIds[index]);
+
   useEffect(() => {
-    if (uploading || photoBusy !== null || !pendingFocusRef.current) return;
+    if (uploading || photoBusy !== null || bulkBusy !== null || !pendingFocusRef.current) return;
     const request = pendingFocusRef.current;
     pendingFocusRef.current = null;
     let target: HTMLElement | null = null;
@@ -830,7 +629,27 @@ function PhotoManager({
     }
     target?.focus();
     if (!target) inputRef.current?.focus();
-  }, [photos, photoBusy, uploading]);
+  }, [photos, photoBusy, uploading, bulkBusy]);
+
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      const valid = new Set(photos.map((photo) => photo.id));
+      let changed = false;
+      const next = new Set<string>();
+      prev.forEach((id) => {
+        if (valid.has(id)) next.add(id);
+        else changed = true;
+      });
+      return changed ? next : prev;
+    });
+  }, [photos]);
+
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = selectedCount > 0 && selectedCount < photos.length;
+    }
+  }, [selectedCount, photos.length]);
 
   async function uploadFiles(files: File[]) {
     if (uploading) return;
@@ -871,8 +690,13 @@ function PhotoManager({
     void uploadFiles(files);
   }
 
-  function handleDrop(event: DragEvent<HTMLDivElement>) {
+  function handleUploadDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
+    if (dragIdRef.current) {
+      clearDragState();
+      setDragActive(false);
+      return;
+    }
     setDragActive(false);
     if (uploading) return;
     const files = Array.from(event.dataTransfer?.files ?? []);
@@ -893,8 +717,41 @@ function PhotoManager({
     }
   }
 
+  async function applyOrder(
+    nextIds: string[],
+    options: { focusPhotoId?: string | null; bulk?: boolean; message: string },
+  ) {
+    if (uploading || photoBusy !== null || bulkBusy !== null) return;
+    const before = photos.map((item) => item.id);
+    if (
+      nextIds.length !== before.length ||
+      nextIds.every((id, index) => id === before[index])
+    ) {
+      return;
+    }
+    setActionError(null);
+    setOrderOverride(nextIds);
+    if (options.bulk) setBulkBusy("move");
+    else setPhotoBusy(options.focusPhotoId ?? null);
+    try {
+      await reorderPhotos(work.id, nextIds);
+      await refreshCatalog();
+      if (options.focusPhotoId) {
+        pendingFocusRef.current = { kind: "photo", photoId: options.focusPhotoId };
+      }
+      pushToast("success", options.message);
+    } catch (err) {
+      setOrderOverride(null);
+      onFailure(err, () => void applyOrder(nextIds, options), setActionError);
+    } finally {
+      setOrderOverride(null);
+      if (options.bulk) setBulkBusy(null);
+      else setPhotoBusy(null);
+    }
+  }
+
   async function makeCover(photo: ArchivePhoto, index: number) {
-    if (photoBusy || uploading) return;
+    if (uploading || photoBusy !== null || bulkBusy !== null) return;
     setActionError(null);
     setPhotoBusy(photo.id);
     try {
@@ -909,33 +766,129 @@ function PhotoManager({
   }
 
   async function movePhoto(photo: ArchivePhoto, direction: -1 | 1) {
-    if (photoBusy || uploading) return;
+    if (uploading || photoBusy !== null || bulkBusy !== null) return;
     const index = photos.findIndex((item) => item.id === photo.id);
     const target = index + direction;
     if (index < 0 || target < 0 || target >= photos.length) return;
     const ids = photos.map((item) => item.id);
     [ids[index], ids[target]] = [ids[target], ids[index]];
+    await applyOrder(ids, {
+      focusPhotoId: photo.id,
+      message: `Moved photo ${index + 1} ${direction < 0 ? "up" : "down"}.`,
+    });
+  }
+
+  function clearDragState() {
+    dragIdRef.current = null;
+    setDragId(null);
+    setDropIndicator(null);
+  }
+
+  function handlePhotoDragStart(event: DragEvent<HTMLLIElement>, photo: ArchivePhoto) {
+    if (uploading || photoBusy !== null || bulkBusy !== null || photos.length < 2) {
+      event.preventDefault();
+      return;
+    }
+    dragIdRef.current = photo.id;
+    setDragId(photo.id);
+    setDropIndicator(null);
     setActionError(null);
-    setPhotoBusy(photo.id);
-    try {
-      await reorderPhotos(work.id, ids);
-      await refreshCatalog();
-      pendingFocusRef.current = { kind: "photo", photoId: photo.id };
-      pushToast("success", `Moved photo ${index + 1} ${direction < 0 ? "up" : "down"}.`);
-    } catch (err) {
-      onFailure(err, () => void movePhoto(photo, direction), setActionError);
-    } finally {
-      setPhotoBusy(null);
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", photo.id);
     }
   }
 
+  function handlePhotoDragOver(event: DragEvent<HTMLLIElement>, photo: ArchivePhoto) {
+    const activeId = dragIdRef.current;
+    if (
+      !activeId ||
+      activeId === photo.id ||
+      uploading ||
+      photoBusy !== null ||
+      bulkBusy !== null
+    ) {
+      return;
+    }
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+    const rect = event.currentTarget.getBoundingClientRect();
+    const position = event.clientY > rect.top + rect.height / 2 ? "after" : "before";
+    setDropIndicator((prev) =>
+      prev && prev.photoId === photo.id && prev.position === position
+        ? prev
+        : { photoId: photo.id, position },
+    );
+  }
+
+  function handlePhotoDragLeave(event: DragEvent<HTMLLIElement>, photo: ArchivePhoto) {
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+    setDropIndicator((prev) => (prev && prev.photoId === photo.id ? null : prev));
+  }
+
+  function handlePhotoDrop(event: DragEvent<HTMLLIElement>, targetPhoto: ArchivePhoto) {
+    event.preventDefault();
+    event.stopPropagation();
+    const sourceId = event.dataTransfer?.getData("text/plain") || dragIdRef.current;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const position = event.clientY > rect.top + rect.height / 2 ? "after" : "before";
+    clearDragState();
+    if (!sourceId || sourceId === targetPhoto.id) return;
+    const ids = photos.map((item) => item.id);
+    if (!ids.includes(sourceId)) return;
+    const withoutSource = ids.filter((id) => id !== sourceId);
+    const targetIndex = withoutSource.indexOf(targetPhoto.id);
+    if (targetIndex < 0) return;
+    const insertAt = targetIndex + (position === "after" ? 1 : 0);
+    withoutSource.splice(insertAt, 0, sourceId);
+    const movedPhoto = photos.find((photo) => photo.id === sourceId);
+    const movedName = movedPhoto?.originalName || "Photo";
+    const finalIndex = withoutSource.indexOf(sourceId) + 1;
+    void applyOrder(withoutSource, {
+      focusPhotoId: sourceId,
+      message: `Moved ${movedName} to position ${finalIndex}.`,
+    });
+  }
+
+  function toggleSelected(photoId: string, checked: boolean) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(photoId);
+      else next.delete(photoId);
+      return next;
+    });
+  }
+
+  function toggleSelectAll(checked: boolean) {
+    setSelectedIds(checked ? new Set(photos.map((photo) => photo.id)) : new Set());
+  }
+
+  function clearSelection() {
+    setSelectedIds(new Set());
+  }
+
+  function moveSelected(to: "start" | "end") {
+    if (uploading || photoBusy !== null || bulkBusy !== null || selectedCount === 0) return;
+    const nextIds = to === "start" ? moveStartIds : moveEndIds;
+    void applyOrder(nextIds, {
+      bulk: true,
+      message: `Moved ${selectedCount} selected photo${selectedCount === 1 ? "" : "s"} to the ${to}.`,
+    });
+  }
+
   async function performDeletePhoto(photo: ArchivePhoto, index: number) {
-    if (photoBusy || uploading) return;
+    if (uploading || photoBusy !== null || bulkBusy !== null) return;
     setActionError(null);
     setPhotoBusy(photo.id);
     try {
       await deletePhoto(work.id, photo.id);
       await refreshCatalog();
+      setSelectedIds((prev) => {
+        if (!prev.has(photo.id)) return prev;
+        const next = new Set(prev);
+        next.delete(photo.id);
+        return next;
+      });
       pendingFocusRef.current = { kind: "first" };
       pushToast("success", `Deleted photo ${index + 1}.`);
     } catch (err) {
@@ -945,10 +898,56 @@ function PhotoManager({
     }
   }
 
-  const uploadBusy = uploading || photoBusy !== null;
+  async function performBulkDelete(targets: ArchivePhoto[]) {
+    if (uploading || photoBusy !== null || bulkBusy !== null) return;
+    const alive = targets.filter((target) =>
+      photosRef.current.some((photo) => photo.id === target.id),
+    );
+    if (alive.length === 0) return;
+    setActionError(null);
+    setBulkBusy("delete");
+    setBulkProgress({ done: 0, total: alive.length });
+    try {
+      for (let index = 0; index < alive.length; index += 1) {
+        setBulkProgress({ done: index, total: alive.length });
+        await deletePhoto(work.id, alive[index].id);
+      }
+      await refreshCatalog();
+      setSelectedIds((prev) => {
+        if (prev.size === 0) return prev;
+        const next = new Set(prev);
+        alive.forEach((photo) => next.delete(photo.id));
+        return next;
+      });
+      pendingFocusRef.current = { kind: "first" };
+      pushToast("success", `Deleted ${alive.length} photo${alive.length === 1 ? "" : "s"}.`);
+    } catch (err) {
+      await refreshCatalog().catch(() => undefined);
+      onFailure(err, () => void performBulkDelete(alive), setActionError);
+    } finally {
+      setBulkBusy(null);
+      setBulkProgress(null);
+    }
+  }
+
+  const liveStatus = uploading
+    ? `Uploading ${progress} percent`
+    : bulkBusy === "delete" && bulkProgress
+      ? `Deleting ${Math.min(bulkProgress.done + 1, bulkProgress.total)} of ${bulkProgress.total} selected photos`
+      : bulkBusy === "move"
+        ? "Reordering selected photos"
+        : photoBusy
+          ? "Updating photos"
+          : "";
+
+  const isSelectedCover = Boolean(singleSelected && work.coverPhotoId === singleSelected.id);
 
   return (
-    <section className="us-panel" aria-labelledby={`${inputId}-heading`}>
+    <section
+      className="us-panel"
+      aria-labelledby={`${inputId}-heading`}
+      data-impeccable-ignore="nested-cards"
+    >
       <div className="us-panel-head us-photos-head">
         <div>
           <h2 id={`${inputId}-heading`}>
@@ -986,18 +985,21 @@ function PhotoManager({
         <div
           className={`us-dropzone${dragActive ? " is-drag" : ""}${uploading ? " is-busy" : ""}`}
           onDragEnter={(event) => {
+            if (dragIdRef.current) return;
             event.preventDefault();
             if (!uploading) setDragActive(true);
           }}
           onDragOver={(event) => {
+            if (dragIdRef.current) return;
             event.preventDefault();
             if (!uploading) setDragActive(true);
           }}
           onDragLeave={(event) => {
+            if (dragIdRef.current) return;
             if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
             setDragActive(false);
           }}
-          onDrop={handleDrop}
+          onDrop={handleUploadDrop}
           aria-busy={uploading}
         >
           <input
@@ -1042,6 +1044,115 @@ function PhotoManager({
           </p>
         ) : null}
 
+        {photos.length > 0 ? (
+          <>
+            <p id={reorderHelpId} className="us-reorder-help">
+              <span className="us-reorder-help-icon" aria-hidden="true">
+                <GripIcon />
+              </span>
+              <span>
+                Drag a photo tile onto another to reorder, or use the Move up and Move down
+                buttons. The buttons work with keyboard, screen readers and touch, and every
+                change saves immediately.
+              </span>
+            </p>
+
+            <div
+              className={`us-bulk-bar${selectedCount > 0 ? " has-selection" : ""}`}
+              role="group"
+              aria-label="Photo selection and bulk actions"
+            >
+              <div className="us-bulk-left">
+                <label className="us-bulk-select-all">
+                  <input
+                    ref={selectAllRef}
+                    type="checkbox"
+                    checked={allSelected}
+                    disabled={busy || photos.length === 0}
+                    onChange={(event) => toggleSelectAll(event.target.checked)}
+                  />
+                  <span>Select all</span>
+                </label>
+                <span className="us-bulk-count" aria-live="polite">
+                  {selectedCount > 0
+                    ? `${selectedCount} of ${photos.length} selected`
+                    : `${photos.length} photo${photos.length === 1 ? "" : "s"}`}
+                </span>
+              </div>
+              <div className="us-bulk-actions">
+                {selectedCount > 0 ? (
+                  <>
+                    {singleSelected ? (
+                      <button
+                        type="button"
+                        className={`us-mini-btn${isSelectedCover ? " is-current" : " us-mini-primary"}`}
+                        disabled={busy || isSelectedCover}
+                        aria-label={
+                          isSelectedCover
+                            ? `${singleSelected.originalName || "Selected photo"} is the current cover`
+                            : "Set selected photo as cover"
+                        }
+                        onClick={() => {
+                          const index = photos.findIndex((photo) => photo.id === singleSelected.id);
+                          if (index >= 0) void makeCover(singleSelected, index);
+                        }}
+                      >
+                        {isSelectedCover ? "Current cover" : "Set as cover"}
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="us-mini-btn"
+                      disabled={busy || !canMoveStart}
+                      aria-label={`Move ${selectedCount} selected photo${selectedCount === 1 ? "" : "s"} to start`}
+                      onClick={() => moveSelected("start")}
+                    >
+                      Move to start
+                    </button>
+                    <button
+                      type="button"
+                      className="us-mini-btn"
+                      disabled={busy || !canMoveEnd}
+                      aria-label={`Move ${selectedCount} selected photo${selectedCount === 1 ? "" : "s"} to end`}
+                      onClick={() => moveSelected("end")}
+                    >
+                      Move to end
+                    </button>
+                    <button
+                      type="button"
+                      className="us-mini-btn us-mini-danger"
+                      disabled={busy}
+                      aria-label={`Delete ${selectedCount} selected photo${selectedCount === 1 ? "" : "s"}`}
+                      onClick={() => setPendingBulkDelete(true)}
+                    >
+                      <TrashIcon />
+                      Delete selected
+                    </button>
+                    <button
+                      type="button"
+                      className="us-mini-btn"
+                      disabled={busy}
+                      onClick={clearSelection}
+                    >
+                      Clear
+                    </button>
+                  </>
+                ) : (
+                  <span className="us-bulk-hint">Select photos for bulk actions</span>
+                )}
+              </div>
+            </div>
+
+            {bulkBusy === "delete" && bulkProgress ? (
+              <p className="us-bulk-progress" role="status">
+                <span className="us-spinner us-spinner-sm" aria-hidden="true" />
+                Deleting {Math.min(bulkProgress.done + 1, bulkProgress.total)} of{" "}
+                {bulkProgress.total} selected photos…
+              </p>
+            ) : null}
+          </>
+        ) : null}
+
         {photos.length === 0 ? (
           <div className="us-empty us-empty-compact" role="status">
             <span className="us-empty-icon" aria-hidden="true">
@@ -1053,24 +1164,44 @@ function PhotoManager({
             </div>
           </div>
         ) : (
-          <ul className="us-photo-grid" aria-label={`Photos for ${work.title}`}>
+          <ul
+            className="us-photo-grid"
+            aria-label={`Photos for ${work.title}`}
+            aria-describedby={reorderHelpId}
+          >
             {photos.map((photo, index) => {
               const isCover = work.coverPhotoId === photo.id;
-              const src = photo.url || photoImageUrl(photo);
               const name = photo.originalName || `Photo ${index + 1}`;
+              const selected = selectedIds.has(photo.id);
+              const draggable = photos.length > 1 && !busy;
+              const dragging = dragId === photo.id;
+              const dropPos = dropIndicator?.photoId === photo.id ? dropIndicator.position : null;
+              const variantTiers = (["sm", "md", "lg"] as const).filter((tier) =>
+                Boolean(photo.variants?.[tier]?.file),
+              );
               return (
                 <li
                   key={photo.id}
                   data-photo-card={photo.id}
-                  className={`us-photo-card${isCover ? " is-cover" : ""}`}
+                  data-photo-id={photo.id}
+                  data-photo-order={index}
+                  draggable={draggable}
+                  onDragStart={(event) => handlePhotoDragStart(event, photo)}
+                  onDragOver={(event) => handlePhotoDragOver(event, photo)}
+                  onDragLeave={(event) => handlePhotoDragLeave(event, photo)}
+                  onDrop={(event) => handlePhotoDrop(event, photo)}
+                  onDragEnd={() => clearDragState()}
+                  className={`us-photo-card${isCover ? " is-cover" : ""}${
+                    selected ? " is-selected" : ""
+                  }${dragging ? " is-dragging" : ""}${
+                    dropPos ? ` is-drop-${dropPos}` : ""
+                  }`}
                 >
                   <div className="us-photo-preview">
-                    <img
-                      className="us-photo-img"
-                      src={src}
+                    <StudioPhotoImage
+                      photo={photo}
                       alt={`${work.title} — ${name}`}
-                      loading="lazy"
-                      decoding="async"
+                      className="us-photo-img"
                     />
                     {isCover ? (
                       <span className="us-cover-badge">
@@ -1081,6 +1212,23 @@ function PhotoManager({
                     <span className="us-photo-order" aria-hidden="true">
                       #{String(index + 1).padStart(2, "0")}
                     </span>
+                    <label
+                      className={`us-photo-select${selected ? " is-checked" : ""}`}
+                      title={`Select ${name}`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selected}
+                        disabled={busy}
+                        onChange={(event) => toggleSelected(photo.id, event.target.checked)}
+                        aria-label={`Select ${name}`}
+                      />
+                    </label>
+                    {photos.length > 1 ? (
+                      <span className="us-drag-grip" aria-hidden="true" title="Drag to reorder">
+                        <GripIcon />
+                      </span>
+                    ) : null}
                   </div>
                   <div className="us-photo-body">
                     <span className="us-photo-name" title={name}>
@@ -1088,9 +1236,45 @@ function PhotoManager({
                     </span>
                     <span className="us-photo-meta">
                       {photo.width && photo.height
-                        ? `${photo.width} × ${photo.height}px · `
-                        : ""}
-                      {formatDate(photo.addedAt)}
+                        ? `${photo.width} × ${photo.height} px`
+                        : "Dimensions unknown"}
+                      {typeof photo.bytes === "number" ? ` · ${formatBytes(photo.bytes)}` : ""}
+                    </span>
+                    <span className="us-photo-meta us-photo-meta-sub">
+                      Added {formatDate(photo.addedAt)}
+                    </span>
+                    <span
+                      className="us-variant-row"
+                      aria-label={
+                        variantTiers.length > 0
+                          ? `WebP variants: ${variantTiers.join(", ")}`
+                          : "Original file only"
+                      }
+                    >
+                      {variantTiers.length > 0 ? (
+                        variantTiers.map((tier) => {
+                          const variant = photo.variants?.[tier];
+                          return (
+                            <span
+                              key={tier}
+                              className="us-variant-badge is-on"
+                              title={
+                                variant
+                                  ? `${variant.width} × ${variant.height}${
+                                      typeof variant.bytes === "number"
+                                        ? ` · ${formatBytes(variant.bytes)}`
+                                        : ""
+                                    }`
+                                  : tier
+                              }
+                            >
+                              {tier}
+                            </span>
+                          );
+                        })
+                      ) : (
+                        <span className="us-variant-badge">original only</span>
+                      )}
                     </span>
                     <div
                       className="us-photo-actions"
@@ -1100,7 +1284,7 @@ function PhotoManager({
                       <button
                         type="button"
                         className={`us-mini-btn${isCover ? " is-current" : " us-mini-primary"}`}
-                        disabled={isCover || uploadBusy}
+                        disabled={isCover || busy}
                         aria-label={isCover ? `${name} is the current cover` : `Set ${name} as cover`}
                         onClick={() => void makeCover(photo, index)}
                       >
@@ -1109,7 +1293,7 @@ function PhotoManager({
                       <button
                         type="button"
                         className="us-mini-btn us-mini-icon"
-                        disabled={index === 0 || uploadBusy}
+                        disabled={index === 0 || busy}
                         aria-label={`Move ${name} up`}
                         title="Move up"
                         onClick={() => void movePhoto(photo, -1)}
@@ -1119,7 +1303,7 @@ function PhotoManager({
                       <button
                         type="button"
                         className="us-mini-btn us-mini-icon"
-                        disabled={index === photos.length - 1 || uploadBusy}
+                        disabled={index === photos.length - 1 || busy}
                         aria-label={`Move ${name} down`}
                         title="Move down"
                         onClick={() => void movePhoto(photo, 1)}
@@ -1129,7 +1313,7 @@ function PhotoManager({
                       <button
                         type="button"
                         className="us-mini-btn us-mini-icon us-mini-danger"
-                        disabled={uploadBusy}
+                        disabled={busy}
                         aria-label={`Delete ${name}`}
                         title="Delete photo"
                         onClick={() => setPendingDelete({ photo, index })}
@@ -1144,11 +1328,7 @@ function PhotoManager({
           </ul>
         )}
         <span className="u-visually-hidden" aria-live="polite">
-          {uploading
-            ? `Uploading ${progress} percent`
-            : photoBusy
-              ? "Updating photos"
-              : ""}
+          {liveStatus}
         </span>
       </div>
 
@@ -1172,6 +1352,28 @@ function PhotoManager({
           const target = pendingDelete;
           setPendingDelete(null);
           if (target) void performDeletePhoto(target.photo, target.index);
+        }}
+      />
+
+      <ConfirmDialog
+        open={pendingBulkDelete}
+        title="Delete selected photos?"
+        body={
+          <>
+            <strong>
+              {selectedCount} selected photo{selectedCount === 1 ? "" : "s"}
+            </strong>{" "}
+            will be removed from “{work.title}” and their original files plus WebP variants
+            deleted from the server. If the cover is among them, the next remaining photo
+            becomes the cover. This cannot be undone.
+          </>
+        }
+        confirmLabel={`Delete ${selectedCount} photo${selectedCount === 1 ? "" : "s"}`}
+        onCancel={() => setPendingBulkDelete(false)}
+        onConfirm={() => {
+          const targets = selectedPhotos;
+          setPendingBulkDelete(false);
+          if (targets.length > 0) void performBulkDelete(targets);
         }}
       />
     </section>
@@ -1485,9 +1687,9 @@ function CollectionForm({
 /* Studio page                                                         */
 /* ------------------------------------------------------------------ */
 
-export default function ArchiveStudioPage() {
+function StudioDesk({ session, onLoggedOut }: { session: AdminSession; onLoggedOut: () => void }) {
   const catalog = useCatalog();
-  const [tab, setTab] = useState<"works" | "collections">("works");
+  const [tab, setTab] = useState<"works" | "collections" | "backup">("works");
 
   const [selectedWorkId, setSelectedWorkId] = useState<string | null>(null);
   const [creatingWork, setCreatingWork] = useState(false);
@@ -1495,11 +1697,8 @@ export default function ArchiveStudioPage() {
   const [creatingCollection, setCreatingCollection] = useState(false);
 
   const [confirm, setConfirm] = useState<ConfirmOptions | null>(null);
-  const [tokenModalOpen, setTokenModalOpen] = useState(false);
-  const [tokenError, setTokenError] = useState<string | null>(null);
-  const [tokenConfigured, setTokenConfigured] = useState(() => Boolean(getAdminToken()));
   const [refreshing, setRefreshing] = useState(false);
-  const retryRef = useRef<(() => void) | null>(null);
+  const [loggingOut, setLoggingOut] = useState(false);
 
   const sortedWorks = useMemo(
     () =>
@@ -1518,6 +1717,42 @@ export default function ArchiveStudioPage() {
   const totalPhotos = useMemo(
     () =>
       catalog.works.reduce((sum, work) => sum + (work.photos?.length ?? 0), 0),
+    [catalog.works],
+  );
+
+  const totalOriginalBytes = useMemo<number | null>(() => {
+    let total = 0;
+    let hasBytes = false;
+    for (const work of catalog.works) {
+      for (const photo of work.photos ?? []) {
+        if (
+          typeof photo.bytes === "number" &&
+          Number.isFinite(photo.bytes) &&
+          photo.bytes >= 0
+        ) {
+          total += photo.bytes;
+          hasBytes = true;
+        }
+      }
+    }
+    if (totalPhotos === 0) return 0;
+    return hasBytes ? total : null;
+  }, [catalog.works, totalPhotos]);
+
+  const totalVariants = useMemo(
+    () =>
+      catalog.works.reduce(
+        (sum, work) =>
+          sum +
+          (work.photos ?? []).reduce(
+            (photoSum, photo) =>
+              photoSum +
+              (["sm", "md", "lg"] as const).filter((tier) => Boolean(photo.variants?.[tier]?.file))
+                .length,
+            0,
+          ),
+        0,
+      ),
     [catalog.works],
   );
 
@@ -1541,15 +1776,8 @@ export default function ArchiveStudioPage() {
     }
   }, [catalog.collections, selectedCollectionSlug]);
 
-  function openTokenPrompt(retry?: () => void, message?: string) {
-    retryRef.current = retry ?? null;
-    setTokenError(message ?? null);
-    setTokenModalOpen(true);
-  }
-
-  const handleFailure: FailureHandler = (err, retry, onError) => {
+  const handleFailure: FailureHandler = (err, _retry, onError) => {
     if (err instanceof ArchiveApiError && err.status === 401) {
-      openTokenPrompt(retry, err.message || "Admin token required.");
       return null;
     }
     const message = errorMessage(err);
@@ -1567,6 +1795,15 @@ export default function ArchiveStudioPage() {
     } finally {
       setRefreshing(false);
     }
+  }
+
+  async function handleRestored(_summary: RestoreSummary): Promise<void> {
+    setSelectedWorkId(null);
+    setCreatingWork(false);
+    setSelectedCollectionSlug(null);
+    setCreatingCollection(false);
+    setConfirm(null);
+    await refreshCatalog();
   }
 
   async function handleCreateWork(values: WorkFormValues): Promise<string | null> {
@@ -1708,24 +1945,25 @@ export default function ArchiveStudioPage() {
     });
   }
 
-  function handleTokenSaved(token: string) {
-    setAdminToken(token);
-    setTokenConfigured(true);
-    setTokenError(null);
-    setTokenModalOpen(false);
-    pushToast("success", "Admin token saved for this tab.");
-    const retry = retryRef.current;
-    retryRef.current = null;
-    retry?.();
+  async function handleSignOut() {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await adminLogout();
+      pushToast("info", "Signed out of Studio.");
+      onLoggedOut();
+    } catch (err) {
+      if (err instanceof ArchiveApiError && err.status === 401) {
+        onLoggedOut();
+        return;
+      }
+      pushToast("error", errorMessage(err));
+    } finally {
+      setLoggingOut(false);
+    }
   }
 
-  function handleTokenForget() {
-    setAdminToken(null);
-    setTokenConfigured(false);
-    retryRef.current = null;
-    setTokenModalOpen(false);
-    pushToast("info", "Admin token cleared from this tab.");
-  }
+  const expiryLabel = formatSessionExpiry(session.expiresAt);
 
   return (
     <div className="us-page u-shell">
@@ -1757,6 +1995,10 @@ export default function ArchiveStudioPage() {
               <dt>Collections</dt>
               <dd>{String(catalog.collections.length).padStart(3, "0")}</dd>
             </div>
+            <div>
+              <dt>Originals</dt>
+              <dd>{totalOriginalBytes === null ? "—" : formatBytes(totalOriginalBytes)}</dd>
+            </div>
           </dl>
         </div>
         <div className="us-hero-side">
@@ -1787,26 +2029,29 @@ export default function ArchiveStudioPage() {
               {refreshing ? "Refreshing…" : "Refresh"}
             </button>
           </div>
-          <button
-            type="button"
-            className={`us-token-status${tokenConfigured ? " is-set" : ""}`}
-            onClick={() => openTokenPrompt()}
-            aria-label={
-              tokenConfigured
-                ? "Admin token stored in this tab. Change or clear token."
-                : "Admin token not set. Enter an admin token."
-            }
-          >
-            <span className="us-token-icon" aria-hidden="true">
-              {tokenConfigured ? <ShieldIcon /> : <LockIcon />}
-            </span>
-            <span>
-              <strong>{tokenConfigured ? "Admin token stored" : "Admin token not set"}</strong>
-              <small>
-                Only needed when the server sets UMBRA_ADMIN_TOKEN. Stored for this tab only.
-              </small>
-            </span>
-          </button>
+          <div className="us-session">
+            <div className="us-session-status">
+              <span className="us-session-icon" aria-hidden="true">
+                <ShieldIcon />
+              </span>
+              <span>
+                <strong>Admin session active</strong>
+                <small>
+                  Signed in on this browser{expiryLabel ? ` · expires ${expiryLabel}` : ""}.
+                </small>
+              </span>
+            </div>
+            <button
+              type="button"
+              className="u-btn u-btn-ghost us-btn-sm us-session-logout"
+              onClick={() => void handleSignOut()}
+              disabled={loggingOut}
+              aria-busy={loggingOut}
+            >
+              <LogoutIcon />
+              {loggingOut ? "Signing out…" : "Sign out"}
+            </button>
+          </div>
         </div>
       </header>
 
@@ -1830,16 +2075,29 @@ export default function ArchiveStudioPage() {
             Collections
             <span className="u-tab-count">{catalog.collections.length}</span>
           </button>
+          <button
+            type="button"
+            className="u-tab"
+            aria-pressed={tab === "backup"}
+            onClick={() => setTab("backup")}
+          >
+            Backup &amp; restore
+          </button>
         </div>
         <p className="us-tabs-note" aria-live="polite">
           {tab === "works"
             ? "Select a work to manage its details and photos."
-            : "Collections group works under a public /collection/:slug page."}
+            : tab === "collections"
+              ? "Collections group works under a public /collection/:slug page."
+              : "Download a full archive ZIP or replace the catalog and media from a backup."}
         </p>
       </div>
 
       {tab === "works" ? (
-        <div className="us-workspace">
+        <div
+          className="us-workspace"
+          data-impeccable-ignore="first-viewport-column-overflow"
+        >
           <section className="us-panel us-rail-panel" aria-labelledby="us-works-heading">
             <div className="us-panel-head">
               <div>
@@ -1875,7 +2133,6 @@ export default function ArchiveStudioPage() {
             ) : (
               <ul className="us-work-list">
                 {sortedWorks.map((work) => {
-                  const cover = workCoverUrl(work);
                   const photoCount = work.photos?.length ?? 0;
                   const active = !creatingWork && selectedWorkId === work.id;
                   return (
@@ -1894,16 +2151,7 @@ export default function ArchiveStudioPage() {
                         }}
                       >
                         <span className="us-work-thumb">
-                          {cover ? (
-                            <img
-                              src={cover}
-                              alt={`${work.title} cover`}
-                              loading="lazy"
-                              decoding="async"
-                            />
-                          ) : (
-                            <ImageIcon aria-hidden="true" />
-                          )}
+                          <WorkCoverThumb work={work} />
                         </span>
                         <span className="us-work-info">
                           <span className="us-work-title">{work.title}</span>
@@ -2002,8 +2250,11 @@ export default function ArchiveStudioPage() {
             )}
           </div>
         </div>
-      ) : (
-        <div className="us-workspace">
+      ) : tab === "collections" ? (
+        <div
+          className="us-workspace"
+          data-impeccable-ignore="first-viewport-column-overflow"
+        >
           <section className="us-panel us-rail-panel" aria-labelledby="us-collections-heading">
             <div className="us-panel-head">
               <div>
@@ -2052,6 +2303,12 @@ export default function ArchiveStudioPage() {
                           setSelectedCollectionSlug(collection.slug);
                         }}
                       >
+                        <span className="us-work-thumb">
+                          <CollectionCoverThumb
+                            collection={collection}
+                            works={catalog.works}
+                          />
+                        </span>
                         <span className="us-work-info">
                           <span className="us-work-title">{collection.title}</span>
                           <span className="us-work-creator">
@@ -2144,6 +2401,19 @@ export default function ArchiveStudioPage() {
             )}
           </div>
         </div>
+      ) : (
+        <BackupRestorePanel
+          totals={{
+            works: catalog.works.length,
+            collections: catalog.collections.length,
+            photos: totalPhotos,
+            variants: totalVariants,
+            originalBytes: totalOriginalBytes,
+          }}
+          onFailure={handleFailure}
+          onRestored={handleRestored}
+          onShowWorks={() => setTab("works")}
+        />
       )}
 
       <ConfirmDialog
@@ -2155,16 +2425,91 @@ export default function ArchiveStudioPage() {
         onConfirm={() => confirm?.onConfirm()}
       />
 
-      <TokenDialog
-        open={tokenModalOpen}
-        error={tokenError}
-        onClose={() => {
-          setTokenModalOpen(false);
-          setTokenError(null);
-        }}
-        onSaved={handleTokenSaved}
-        onForget={handleTokenForget}
-      />
     </div>
+  );
+}
+
+type StudioAuthState =
+  | { status: "checking" }
+  | { status: "anonymous"; notice: string | null }
+  | { status: "authenticated"; session: AdminSession };
+
+export default function ArchiveStudioPage() {
+  const [auth, setAuth] = useState<StudioAuthState>({ status: "checking" });
+
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+
+    getAdminSession(controller.signal)
+      .then((session) => {
+        if (!active) return;
+        if (session.authenticated) {
+          setAuth({ status: "authenticated", session });
+        } else {
+          setAuth({ status: "anonymous", notice: null });
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        setAuth({ status: "anonymous", notice: errorMessage(err) });
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    function handleUnauthorized() {
+      setAuth((current) =>
+        current.status === "authenticated"
+          ? {
+              status: "anonymous",
+              notice: "Your admin session ended. Sign in again to continue.",
+            }
+          : current,
+      );
+    }
+    window.addEventListener(ADMIN_UNAUTHORIZED_EVENT, handleUnauthorized);
+    return () => window.removeEventListener(ADMIN_UNAUTHORIZED_EVENT, handleUnauthorized);
+  }, []);
+
+  useEffect(() => {
+    if (auth.status !== "authenticated" || !auth.session.expiresAt) return;
+    const expiresAt = Date.parse(auth.session.expiresAt);
+    if (!Number.isFinite(expiresAt)) return;
+    const delay = Math.max(0, expiresAt - Date.now());
+    const timer = window.setTimeout(() => {
+      setAuth((current) =>
+        current.status === "authenticated"
+          ? {
+              status: "anonymous",
+              notice: "Your admin session expired. Sign in again to continue.",
+            }
+          : current,
+      );
+    }, Math.min(delay + 250, 2_147_483_647));
+    return () => window.clearTimeout(timer);
+  }, [auth]);
+
+  if (auth.status === "checking") return <StudioAuthCheck />;
+
+  if (auth.status === "anonymous") {
+    return (
+      <StudioLogin
+        notice={auth.notice}
+        onAuthenticated={(session) => setAuth({ status: "authenticated", session })}
+      />
+    );
+  }
+
+  return (
+    <StudioDesk
+      session={auth.session}
+      onLoggedOut={() => setAuth({ status: "anonymous", notice: null })}
+    />
   );
 }

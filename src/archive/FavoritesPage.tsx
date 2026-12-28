@@ -13,8 +13,10 @@ import {
 import {
   CoverImage,
   TierBadge,
+  collectionCoverPhoto,
   collectionCoverUrl,
   formatCount,
+  workCoverPhoto,
   workCoverUrl,
 } from "./ArchiveBits";
 import {
@@ -73,6 +75,7 @@ function RemoveFavoriteButton({ id, label }: { id: string; label: string }) {
 function SavedWorkCard({ item, index }: { item: Extract<SavedItem, { kind: "work" }>; index: number }) {
   const { work } = item;
   const cover = workCoverUrl(work);
+  const coverPhoto = workCoverPhoto(work);
   return (
     <article className="ud-fav-card u-card-real">
       <Link
@@ -84,7 +87,11 @@ function SavedWorkCard({ item, index }: { item: Extract<SavedItem, { kind: "work
           <span className="u-cover-tier">
             <TierBadge tier={work.tier} />
           </span>
-          <CoverImage src={cover} alt={`${work.title} by ${work.creator}`} />
+          <CoverImage
+            src={cover}
+            photo={coverPhoto}
+            alt={`${work.title} by ${work.creator}`}
+          />
           {!cover ? (
             <>
               <span className="u-cover-mark" aria-hidden="true">
@@ -123,6 +130,7 @@ function SavedCollectionCard({
 }) {
   const { collection } = item;
   const cover = collectionCoverUrl(collection, works);
+  const coverPhoto = collectionCoverPhoto(collection, works);
   return (
     <article className="ud-fav-card u-card-real">
       <Link
@@ -134,7 +142,11 @@ function SavedCollectionCard({
           <span className="u-cover-tier">
             <TierBadge tier={collectionTier(collection)} />
           </span>
-          <CoverImage src={cover} alt={`${collection.title} collection cover`} />
+          <CoverImage
+            src={cover}
+            photo={coverPhoto}
+            alt={`${collection.title} collection cover`}
+          />
           {!cover ? (
             <>
               <span className="u-cover-mark" aria-hidden="true">

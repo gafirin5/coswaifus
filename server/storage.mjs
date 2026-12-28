@@ -4,7 +4,7 @@
  * Owns everything that touches UMBRA_STORAGE_DIR:
  *
  *   catalog.json   persisted { version, updatedAt, works, collections }
- *   media/         uploaded image files (generated names only)
+ *   media/         uploaded image originals + generated WebP variants
  *
  * All catalog mutations go through a single promise queue and are persisted
  * atomically (write temp file in the same directory, then rename), so
@@ -13,6 +13,11 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { processImage, VARIANT_TIERS } from "./images.mjs";
+
+export const RESTORE_MARKER_FILE = ".restore-in-progress.json";
+const ROLLBACK_MEDIA_RE = /^\.rollback-media-[0-9a-f-]+$/;
+const ROLLBACK_CATALOG_RE = /^\.rollback-catalog-[0-9a-f-]+\.json$/;
 
 export const ALLOWED_IMAGE_TYPES = {
   jpg: "image/jpeg",
@@ -31,9 +36,26 @@ const EXT_BY_MIME = {
   "image/avif": "avif",
 };
 
-const MEDIA_FILENAME_RE =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|jpeg|png|webp|gif|avif)$/i;
+const UUID_SRC = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const ORIGINAL_MEDIA_RE = new RegExp(`^${UUID_SRC}\\.(jpg|jpeg|png|webp|gif|avif)$`);
+const VARIANT_MEDIA_RE = new RegExp(`^(${UUID_SRC})-(sm|md|lg)\\.webp$`);
+const MEDIA_FILENAME_RE = new RegExp(
+  `^${UUID_SRC}(?:\\.(?:jpg|jpeg|png|webp|gif|avif)|-(?:sm|md|lg)\\.webp)$`,
+);
 const CATALOG_VERSION = 1;
+const MEDIA_MIME = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  gif: "image/gif",
+  avif: "image/avif",
+};
+
+function contentTypeFor(name) {
+  const ext = String(name || "").split(".").pop().toLowerCase();
+  return MEDIA_MIME[ext] || "application/octet-stream";
+}
 
 export class StorageError extends Error {
   constructor(status, code, message) {
@@ -45,6 +67,32 @@ export class StorageError extends Error {
 
 export function emptyCatalog() {
   return { version: CATALOG_VERSION, updatedAt: Date.now(), works: [], collections: [] };
+}
+
+export function isMediaFilename(name) {
+  return typeof name === "string" && MEDIA_FILENAME_RE.test(name);
+}
+
+export function isOriginalMediaFilename(name) {
+  return typeof name === "string" && ORIGINAL_MEDIA_RE.test(name);
+}
+
+export function isVariantMediaFilename(name) {
+  return typeof name === "string" && VARIANT_MEDIA_RE.test(name);
+}
+
+export function variantTierOf(name) {
+  if (typeof name !== "string") return null;
+  const match = VARIANT_MEDIA_RE.exec(name);
+  return match ? match[2] : null;
+}
+
+export function baseMediaName(file) {
+  return String(file || "").replace(/\.[^.]+$/, "");
+}
+
+export function expectedVariantName(originalFile, tier) {
+  return `${baseMediaName(originalFile)}-${tier}.webp`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -144,12 +192,18 @@ export function sniffImage(buf) {
 /* Storage instance                                                   */
 /* ------------------------------------------------------------------ */
 
-export function createStorage(storageDir) {
+export function createStorage(storageDir, options = {}) {
+  const objectStore = options && options.objectStore ? options.objectStore : null;
+  const usesObjectStore = Boolean(objectStore);
   const root = path.resolve(storageDir);
   const mediaDir = path.join(root, "media");
   const catalogPath = path.join(root, "catalog.json");
+  const restoreUploadDir = path.join(root, ".restore-uploads");
+  const restoreMarkerPath = path.join(root, RESTORE_MARKER_FILE);
 
   let state = null;
+  let lastRecovery = { interrupted: false };
+  let recoveryDone = false;
   let queue = Promise.resolve();
 
   async function atomicWriteJson(targetPath, value) {
@@ -169,21 +223,109 @@ export function createStorage(storageDir) {
     };
   }
 
+  /*
+   * A restore swaps media/ and catalog.json with renames. If the process dies
+   * mid-swap, the marker file stays behind along with `.rollback-*` leftovers.
+   * Put the previous media/catalog back (when the rollback copy exists and the
+   * live catalog is missing) and report what happened so the server can log
+   * and surface it instead of silently starting from a half-restored archive.
+   */
+  async function recoverInterruptedRestore() {
+    let markerRaw = null;
+    try {
+      markerRaw = await fs.readFile(restoreMarkerPath, "utf8");
+    } catch (err) {
+      if (err && err.code === "ENOENT") return { interrupted: false };
+      return { interrupted: false };
+    }
+    let marker = null;
+    try {
+      marker = JSON.parse(markerRaw);
+    } catch {
+      marker = null;
+    }
+    const token = marker && typeof marker.token === "string" ? marker.token : "";
+    const oldMedia = token ? path.join(root, `.rollback-media-${token}`) : "";
+    const oldCatalog = token ? path.join(root, `.rollback-catalog-${token}.json`) : "";
+
+    const exists = async (target) => {
+      try {
+        await fs.access(target);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    let rolledBack = false;
+    try {
+      const liveCatalog = await exists(catalogPath);
+      const liveMedia = await exists(mediaDir);
+      const backupCatalog = oldCatalog ? await exists(oldCatalog) : false;
+      const backupMedia = oldMedia ? await exists(oldMedia) : false;
+      if (!liveCatalog && backupCatalog) {
+        await fs.rename(oldCatalog, catalogPath);
+        rolledBack = true;
+      }
+      if (!liveMedia && backupMedia) {
+        await fs.rename(oldMedia, mediaDir);
+        rolledBack = true;
+      }
+    } catch {
+      /* best-effort recovery; the marker is removed so boot is not blocked */
+    }
+
+    await fs.unlink(restoreMarkerPath).catch(() => undefined);
+    return {
+      interrupted: true,
+      rolledBack,
+      startedAt: marker && marker.startedAt ? marker.startedAt : null,
+      catalogPresent: await exists(catalogPath),
+    };
+  }
+
   async function cleanupStaleFiles(current) {
-    // Best-effort cleanup of leftover temp files and orphaned media (files no
-    // longer referenced by any work photo). Never blocks startup on errors.
+    // Best-effort cleanup of leftover temp files, staging dirs and orphaned
+    // media (files no longer referenced by any work photo, including variants).
+    // Never blocks startup on errors.
     const referenced = new Set();
     for (const work of current.works || []) {
       for (const photo of work.photos || []) {
-        if (photo && typeof photo.file === "string") referenced.add(photo.file);
+        if (!photo) continue;
+        if (typeof photo.file === "string") referenced.add(photo.file);
+        const variants = photo.variants;
+        if (variants && typeof variants === "object") {
+          for (const tier of VARIANT_TIERS) {
+            const variant = variants[tier];
+            if (variant && typeof variant.file === "string") referenced.add(variant.file);
+          }
+        }
       }
     }
     try {
-      const rootEntries = await fs.readdir(root);
-      for (const name of rootEntries) {
+      const rootEntries = await fs.readdir(root, { withFileTypes: true });
+      for (const entry of rootEntries) {
+        const name = entry.name;
+        const full = path.join(root, name);
         if (/^catalog\.json\..*\.tmp$/.test(name)) {
-          await fs.unlink(path.join(root, name)).catch(() => undefined);
+          await fs.unlink(full).catch(() => undefined);
+        } else if (/^\.restore-staging-[0-9a-f-]+$/.test(name) && entry.isDirectory()) {
+          await fs.rm(full, { recursive: true, force: true }).catch(() => undefined);
+        } else if (ROLLBACK_MEDIA_RE.test(name) && entry.isDirectory()) {
+          await fs.rm(full, { recursive: true, force: true }).catch(() => undefined);
+        } else if (ROLLBACK_CATALOG_RE.test(name)) {
+          await fs.unlink(full).catch(() => undefined);
         }
+      }
+      try {
+        const uploadEntries = await fs.readdir(restoreUploadDir);
+        for (const name of uploadEntries) {
+          if (/^upload-[0-9a-f-]+\.zip$/.test(name)) {
+            await fs.unlink(path.join(restoreUploadDir, name)).catch(() => undefined);
+          }
+        }
+      } catch {
+        /* restore temp dir may not exist yet */
       }
     } catch {
       /* ignore */
@@ -207,6 +349,13 @@ export function createStorage(storageDir) {
 
   async function init() {
     await fs.mkdir(mediaDir, { recursive: true });
+    await fs.mkdir(restoreUploadDir, { recursive: true });
+    // Recover BEFORE creating a fresh catalog: an empty catalog would
+    // otherwise mask a half-finished restore from the previous run.
+    if (!recoveryDone) {
+      lastRecovery = await recoverInterruptedRestore();
+      recoveryDone = true;
+    }
     try {
       await fs.access(catalogPath);
     } catch {
@@ -236,13 +385,22 @@ export function createStorage(storageDir) {
     return state;
   }
 
+  function enqueue(task) {
+    const run = queue.then(task);
+    queue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
   /*
    * Run `fn(draft)` exclusively. The draft is a structured clone, so a throw
    * leaves the in-memory catalog untouched. On success the draft is persisted
    * atomically before becoming the new in-memory state.
    */
   function mutate(fn) {
-    const run = queue.then(async () => {
+    return enqueue(async () => {
       const current = await getState();
       const draft = structuredClone(current);
       const result = await fn(draft);
@@ -251,18 +409,19 @@ export function createStorage(storageDir) {
       state = draft;
       return result;
     });
-    queue = run.then(
-      () => undefined,
-      () => undefined,
-    );
-    return run;
   }
 
-  /* Save one already-validated image; returns { file, width, height }. */
-  async function saveMedia(buffer, info) {
-    const file = `${randomUUID()}.${info.ext}`;
+  async function writeMediaFile(name, buffer) {
+    if (!MEDIA_FILENAME_RE.test(name)) throw new StorageError(400, "invalid_field", "Invalid media filename");
+    if (objectStore) {
+      await objectStore.put(`media/${name}`, buffer, {
+        contentType: contentTypeFor(name),
+        cacheControl: "public, max-age=31536000, immutable",
+      });
+      return;
+    }
     const tmp = path.join(mediaDir, `.upload-${randomUUID()}.tmp`);
-    const dest = path.join(mediaDir, file);
+    const dest = path.join(mediaDir, name);
     try {
       await fs.writeFile(tmp, buffer);
       await fs.rename(tmp, dest);
@@ -270,18 +429,80 @@ export function createStorage(storageDir) {
       await fs.unlink(tmp).catch(() => undefined);
       throw err;
     }
-    return { file, width: info.width || undefined, height: info.height || undefined };
+  }
+
+  /*
+   * Save one already-validated image original and generate its WebP variants.
+   * Sharp failures never break the upload: the original is stored and whatever
+   * variants succeeded are recorded.
+   */
+  async function saveMedia(buffer, info) {
+    const file = `${randomUUID()}.${info.ext}`;
+    await writeMediaFile(file, buffer);
+
+    let width = info.width || undefined;
+    let height = info.height || undefined;
+    const bytes = buffer.length;
+    const variants = {};
+    let dominantColor;
+
+    let processed = null;
+    try {
+      processed = await processImage(buffer, { width: info.width, height: info.height });
+    } catch (err) {
+      console.warn(`[umbra] image optimization failed for ${file}: ${err && err.message ? err.message : err}`);
+    }
+
+    if (processed) {
+      if (processed.width) width = processed.width;
+      if (processed.height) height = processed.height;
+      if (processed.dominantColor) dominantColor = processed.dominantColor;
+      const base = baseMediaName(file);
+      for (const tier of VARIANT_TIERS) {
+        const variant = processed.variants?.[tier];
+        if (!variant) continue;
+        const variantFile = `${base}-${tier}.webp`;
+        try {
+          await writeMediaFile(variantFile, variant.buffer);
+          variants[tier] = {
+            file: variantFile,
+            width: variant.width,
+            height: variant.height,
+            bytes: variant.bytes,
+          };
+        } catch (err) {
+          console.warn(`[umbra] could not store ${tier} variant for ${file}: ${err && err.message ? err.message : err}`);
+        }
+      }
+      if (processed.errors?.length) {
+        console.warn(`[umbra] image optimization partial for ${file}: ${processed.errors.join("; ")}`);
+      }
+    }
+
+    return {
+      file,
+      width,
+      height,
+      bytes,
+      variants,
+      ...(dominantColor ? { dominantColor } : {}),
+    };
   }
 
   /* Resolve a stored media filename safely, or null when it is not ours. */
   function resolveMedia(file) {
-    if (typeof file !== "string" || !MEDIA_FILENAME_RE.test(file)) return null;
+    if (!isMediaFilename(file)) return null;
     const resolved = path.resolve(mediaDir, file);
     if (path.dirname(resolved) !== path.resolve(mediaDir)) return null;
     return resolved;
   }
 
   async function deleteMedia(file) {
+    if (!isMediaFilename(file)) return;
+    if (objectStore) {
+      await objectStore.delete(`media/${file}`);
+      return;
+    }
     const resolved = resolveMedia(file);
     if (!resolved) return;
     try {
@@ -291,17 +512,351 @@ export function createStorage(storageDir) {
     }
   }
 
+  /* Read a stored media file into memory (local disk or object store). */
+  async function readMedia(file) {
+    if (!isMediaFilename(file)) return null;
+    if (objectStore) {
+      try {
+        const object = await objectStore.get(`media/${file}`);
+        return object && object.body && object.body.length > 0 ? object.body : null;
+      } catch {
+        return null;
+      }
+    }
+    const resolved = resolveMedia(file);
+    if (!resolved) return null;
+    try {
+      return await fs.readFile(resolved);
+    } catch {
+      return null;
+    }
+  }
+
+  /* Whether a stored media file exists (local disk or object store). */
+  async function mediaExists(file) {
+    if (!isMediaFilename(file)) return false;
+    if (objectStore) {
+      try {
+        return await objectStore.exists(`media/${file}`);
+      } catch {
+        return false;
+      }
+    }
+    const resolved = resolveMedia(file);
+    if (!resolved) return false;
+    try {
+      const stat = await fs.stat(resolved);
+      return stat.isFile();
+    } catch {
+      return false;
+    }
+  }
+
+  /* Delete a photo's original plus every recorded variant. */
+  async function deletePhotoMedia(photo) {
+    if (!photo || typeof photo !== "object") return;
+    const names = new Set();
+    if (typeof photo.file === "string") names.add(photo.file);
+    const variants = photo.variants;
+    if (variants && typeof variants === "object") {
+      for (const tier of VARIANT_TIERS) {
+        const variant = variants[tier];
+        if (variant && typeof variant.file === "string") names.add(variant.file);
+      }
+    }
+    await Promise.all([...names].map((name) => deleteMedia(name).catch(() => undefined)));
+  }
+
+  async function declaredVariantsExist(variants) {
+    for (const tier of VARIANT_TIERS) {
+      const variant = variants[tier];
+      if (!variant) continue;
+      if (!variant || typeof variant.file !== "string" || !isVariantMediaFilename(variant.file)) return false;
+      if (!(await mediaExists(variant.file))) return false;
+    }
+    return true;
+  }
+
+  /*
+   * Backfill / repair variants for photos that lack them (older catalogs,
+   * restored backups without variants, or missing variant files). Safe to run
+   * when there are no photos. Failures are counted, never thrown.
+   */
+  async function ensureVariants() {
+    const summary = { checked: 0, processed: 0, failed: 0, variants: 0 };
+    let snapshot;
+    try {
+      snapshot = await getState();
+    } catch {
+      return summary;
+    }
+
+    const candidates = [];
+    const seen = new Set();
+    for (const work of snapshot.works || []) {
+      for (const photo of work.photos || []) {
+        if (!photo || typeof photo.file !== "string") continue;
+        if (seen.has(photo.file)) continue;
+        seen.add(photo.file);
+        candidates.push(photo);
+      }
+    }
+
+    for (const photo of candidates) {
+      summary.checked += 1;
+      let needsProcessing = false;
+      const currentVariants =
+        photo.variants && typeof photo.variants === "object" && !Array.isArray(photo.variants)
+          ? photo.variants
+          : null;
+      if (!currentVariants) {
+        needsProcessing = true;
+      } else if (!(await declaredVariantsExist(currentVariants))) {
+        needsProcessing = true;
+      }
+      if (!needsProcessing) continue;
+
+      const buffer = await readMedia(photo.file);
+      if (!buffer) {
+        summary.failed += 1;
+        continue;
+      }
+
+      let processed;
+      try {
+        processed = await processImage(buffer, { width: photo.width, height: photo.height });
+      } catch (err) {
+        summary.failed += 1;
+        console.warn(`[umbra] variant backfill failed for ${photo.file}: ${err && err.message ? err.message : err}`);
+        continue;
+      }
+
+      const base = baseMediaName(photo.file);
+      const newVariants = {};
+      for (const tier of VARIANT_TIERS) {
+        const variant = processed.variants?.[tier];
+        if (!variant) continue;
+        const variantFile = `${base}-${tier}.webp`;
+        try {
+          await writeMediaFile(variantFile, variant.buffer);
+          newVariants[tier] = {
+            file: variantFile,
+            width: variant.width,
+            height: variant.height,
+            bytes: variant.bytes,
+          };
+        } catch (err) {
+          console.warn(`[umbra] variant backfill could not store ${tier} for ${photo.file}: ${err && err.message ? err.message : err}`);
+        }
+      }
+
+      let updated = false;
+      try {
+        await mutate((draft) => {
+          for (const work of draft.works || []) {
+            for (const candidate of work.photos || []) {
+              if (!candidate || candidate.file !== photo.file) continue;
+              if (processed.width) candidate.width = processed.width;
+              if (processed.height) candidate.height = processed.height;
+              candidate.bytes = buffer.length;
+              candidate.variants = newVariants;
+              if (processed.dominantColor) candidate.dominantColor = processed.dominantColor;
+              updated = true;
+            }
+          }
+        });
+      } catch (err) {
+        console.warn(`[umbra] variant backfill could not update catalog for ${photo.file}: ${err && err.message ? err.message : err}`);
+      }
+
+      if (!updated) {
+        for (const variant of Object.values(newVariants)) {
+          await deleteMedia(variant.file).catch(() => undefined);
+        }
+        continue;
+      }
+      summary.processed += 1;
+      summary.variants += Object.keys(newVariants).length;
+      if (processed.errors?.length && Object.keys(newVariants).length === 0) summary.failed += 1;
+    }
+
+    return summary;
+  }
+
+  /*
+   * Atomically-ish replace media/ + catalog.json from a validated staging dir
+   * under the storage root. Old files are kept as rollback copies until the
+   * new catalog loads successfully.
+   */
+  function collectPhotoMediaNames(catalog) {
+    const names = new Set();
+    for (const work of (catalog && catalog.works) || []) {
+      for (const photo of work.photos || []) {
+        if (!photo) continue;
+        if (typeof photo.file === "string") names.add(photo.file);
+        const variants = photo.variants;
+        if (variants && typeof variants === "object") {
+          for (const tier of VARIANT_TIERS) {
+            const variant = variants[tier];
+            if (variant && typeof variant.file === "string") names.add(variant.file);
+          }
+        }
+      }
+    }
+    return names;
+  }
+
+  /*
+   * Object-store restore: upload every staged media file to the bucket, then
+   * atomically swap catalog.json and drop objects no longer referenced.
+   * Staged filenames are UUID-based, so new uploads never overwrite old
+   * objects; a failure before the catalog swap removes only what this call
+   * uploaded and leaves the previous catalog + media untouched.
+   */
+  async function replaceWithStagingRemote(resolvedStaging) {
+    const newMediaDir = path.join(resolvedStaging, "media");
+    const newCatalogPath = path.join(resolvedStaging, "catalog.json");
+    let next;
+    let stagedNames;
+    try {
+      const raw = await fs.readFile(newCatalogPath, "utf8");
+      next = normalizeLoaded(JSON.parse(raw));
+      stagedNames = (await fs.readdir(newMediaDir, { withFileTypes: true }))
+        .filter((entry) => entry.isFile() && isMediaFilename(entry.name))
+        .map((entry) => entry.name);
+    } catch {
+      throw new StorageError(400, "invalid_backup", "Invalid restore staging directory");
+    }
+
+    const previous = state;
+    const previousNames = previous ? collectPhotoMediaNames(previous) : new Set();
+    const uploaded = [];
+    try {
+      for (const name of stagedNames) {
+        const buffer = await fs.readFile(path.join(newMediaDir, name));
+        await writeMediaFile(name, buffer);
+        uploaded.push(name);
+      }
+      await atomicWriteJson(catalogPath, next);
+    } catch {
+      const orphaned = uploaded.filter((name) => !previousNames.has(name));
+      await Promise.all(orphaned.map((name) => deleteMedia(name).catch(() => undefined)));
+      throw new StorageError(500, "restore_failed", "Could not replace storage; previous data restored");
+    }
+
+    state = next;
+    if (previous) {
+      const keep = collectPhotoMediaNames(next);
+      const stale = [...previousNames].filter((name) => !keep.has(name));
+      await Promise.all(stale.map((name) => deleteMedia(name).catch(() => undefined)));
+    }
+    return state;
+  }
+
+  function replaceWithStaging(stagingDir) {
+    const resolvedStaging = path.resolve(stagingDir);
+    return enqueue(async () => {
+      if (path.dirname(resolvedStaging) !== root) {
+        throw new StorageError(400, "invalid_backup", "Invalid restore staging directory");
+      }
+      if (objectStore) return replaceWithStagingRemote(resolvedStaging);
+      const token = randomUUID();
+      const oldMedia = path.join(root, `.rollback-media-${token}`);
+      const oldCatalog = path.join(root, `.rollback-catalog-${token}.json`);
+      const newMedia = path.join(resolvedStaging, "media");
+      const newCatalog = path.join(resolvedStaging, "catalog.json");
+
+      let movedOldMedia = false;
+      let movedOldCatalog = false;
+      let installedMedia = false;
+      let installedCatalog = false;
+
+      await fs
+        .writeFile(
+          restoreMarkerPath,
+          `${JSON.stringify({ token, startedAt: new Date().toISOString(), staging: path.basename(resolvedStaging) })}\n`,
+          "utf8",
+        )
+        .catch(() => undefined);
+
+      try {
+        await fs.rename(mediaDir, oldMedia);
+        movedOldMedia = true;
+        await fs.rename(catalogPath, oldCatalog);
+        movedOldCatalog = true;
+        await fs.rename(newMedia, mediaDir);
+        installedMedia = true;
+        await fs.rename(newCatalog, catalogPath);
+        installedCatalog = true;
+        const raw = await fs.readFile(catalogPath, "utf8");
+        const next = normalizeLoaded(JSON.parse(raw));
+        state = next;
+      } catch (err) {
+        try {
+          if (installedCatalog) await fs.unlink(catalogPath).catch(() => undefined);
+          if (installedMedia) await fs.rm(mediaDir, { recursive: true, force: true }).catch(() => undefined);
+          if (movedOldCatalog) await fs.rename(oldCatalog, catalogPath).catch(() => undefined);
+          if (movedOldMedia) await fs.rename(oldMedia, mediaDir).catch(() => undefined);
+        } catch {
+          /* best-effort rollback */
+        }
+        await fs.unlink(restoreMarkerPath).catch(() => undefined);
+        throw new StorageError(500, "restore_failed", "Could not replace storage; previous data restored");
+      }
+
+      await fs.rm(oldMedia, { recursive: true, force: true }).catch(() => undefined);
+      await fs.unlink(oldCatalog).catch(() => undefined);
+      await fs.unlink(restoreMarkerPath).catch(() => undefined);
+      return state;
+    });
+  }
+
+  /*
+   * Inventory of stored media names -> { size, etag, lastModified }.
+   * Remote mode lists the bucket under the configured prefix; local mode
+   * returns null (callers stat files themselves).
+   */
+  async function listMedia() {
+    if (!objectStore) return null;
+    const out = new Map();
+    const prefix = objectStore.config.prefix ? `${objectStore.config.prefix}/` : "";
+    const objects = await objectStore.list("media/");
+    for (const object of objects) {
+      const fullKey = object.key || "";
+      if (prefix && !fullKey.startsWith(prefix)) continue;
+      const name = fullKey.slice(prefix.length).replace(/^media\//, "");
+      if (!isMediaFilename(name)) continue;
+      out.set(name, {
+        size: object.size,
+        etag: object.etag,
+        lastModified: object.lastModified,
+      });
+    }
+    return out;
+  }
+
   return {
     root,
     mediaDir,
     catalogPath,
+    restoreUploadDir,
     init,
     load,
     getState,
     mutate,
     saveMedia,
     resolveMedia,
+    readMedia,
+    mediaExists,
+    listMedia,
+    usesObjectStore,
     deleteMedia,
+    deletePhotoMedia,
+    ensureVariants,
+    replaceWithStaging,
+    lastRecovery() {
+      return lastRecovery;
+    },
     getAllowedMime(mime) {
       return EXT_BY_MIME[String(mime || "").toLowerCase()] ?? null;
     },

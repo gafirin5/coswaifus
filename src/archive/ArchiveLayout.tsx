@@ -53,15 +53,6 @@ export default function ArchiveLayout() {
     setAccountOpen(false);
   }, [pathname]);
 
-  useEffect(() => {
-    document.title =
-      pathname === "/studio"
-        ? `Studio - ${SITE_NAME}`
-        : pathname.startsWith("/collection/")
-          ? `Collection - ${SITE_NAME}`
-          : `${SITE_NAME} - character work index`;
-  }, [pathname]);
-
   /* Mobile drawer: lock scroll, move focus in, restore on close, Escape closes. */
   useEffect(() => {
     if (!menuOpen) return;
@@ -230,13 +221,14 @@ export default function ArchiveLayout() {
                   className="u-nav-link u-account-btn"
                   aria-haspopup="menu"
                   aria-expanded={accountOpen}
+                  aria-controls="u-account-menu"
                   onClick={() => setAccountOpen((open) => !open)}
                 >
                   <UserIcon />
                   <span>{session.name}</span>
                 </button>
                 {accountOpen ? (
-                  <div className="u-account-menu" role="menu" aria-label="Account">
+                  <div id="u-account-menu" className="u-account-menu" role="menu" aria-label="Account">
                     <div className="u-account-id" role="presentation">
                       <span className="u-account-name">{session.name}</span>
                       <span className="u-account-email">{session.email}</span>

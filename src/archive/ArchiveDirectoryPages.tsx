@@ -16,11 +16,25 @@ import {
   CoverImage,
   TierBadge,
   formatCount,
+  workCoverPhoto,
   workCoverUrl,
 } from "./ArchiveBits";
-import { TIER_FILTERS, type ArchiveWork, type TierFilter } from "./archiveData";
+import {
+  TIER_FILTERS,
+  type ArchivePhoto,
+  type ArchiveWork,
+  type TierFilter,
+} from "./archiveData";
 import { useCatalog } from "./archiveStore";
+import {
+  characterPath,
+  cosplayerPath,
+  deriveCharacterName,
+  slugifyTaxonomy,
+  tagPath,
+} from "./archiveTaxonomy";
 import "../styles/archive.css";
+import "../styles/archive-taxonomy.css";
 
 /* ------------------------------------------------------------------ */
 /* Shared page frame                                                  */
@@ -112,6 +126,10 @@ export function ArchiveCharactersPage() {
   const activeTag = tagFilter && tags.includes(tagFilter) ? tagFilter : "";
   const rows = useMemoRows(catalog.works, filter, query, activeTag);
   const hasWorks = catalog.works.length > 0;
+  const collectionMap = useMemo(
+    () => new Map(catalog.collections.map((collection) => [collection.slug, collection])),
+    [catalog.collections],
+  );
 
   return (
     <DirectoryShell
@@ -186,6 +204,12 @@ export function ArchiveCharactersPage() {
               #{tag}
             </button>
           ))}
+          {activeTag ? (
+            <Link to={tagPath(activeTag)} className="u-link u-link-button u-dir-taglink">
+              Open #{activeTag} profile
+              <ArrowUpRightIcon />
+            </Link>
+          ) : null}
         </div>
       ) : null}
 
@@ -205,6 +229,7 @@ export function ArchiveCharactersPage() {
           {rows.map((work, index) => {
             const cover = workCoverUrl(work);
             const workTags = (work.tags ?? []).slice(0, 3);
+            const character = deriveCharacterName(work, collectionMap);
             return (
               <li key={work.id} className="u-dir-row">
                 <span className="u-dir-row-index">{String(index + 1).padStart(2, "0")}</span>
@@ -214,7 +239,11 @@ export function ArchiveCharactersPage() {
                   }`}
                 >
                   {cover ? (
-                    <CoverImage src={cover} alt={`${work.title} by ${work.creator}`} />
+                    <CoverImage
+                      src={cover}
+                      photo={workCoverPhoto(work)}
+                      alt={`${work.title} by ${work.creator}`}
+                    />
                   ) : (
                     <UserIcon aria-hidden="true" />
                   )}
@@ -224,6 +253,14 @@ export function ArchiveCharactersPage() {
                     {work.title}
                   </Link>
                   <span className="u-dir-row-meta">
+                    {character ? (
+                      <>
+                        <Link to={characterPath(character)} className="u-link">
+                          {character}
+                        </Link>
+                        {" · "}
+                      </>
+                    ) : null}
                     {work.creator}
                     {workTags.length > 0 ? ` · ${workTags.map((tag) => `#${tag}`).join(" ")}` : ""}
                   </span>
@@ -252,6 +289,7 @@ interface CreatorRow {
   works: number;
   views: number;
   cover?: string;
+  coverPhoto?: ArchivePhoto;
   coverTitle?: string;
 }
 
@@ -271,13 +309,14 @@ function buildCreators(catalog: ReturnType<typeof useCatalog>): CreatorRow[] {
     const key = work.creator.toLowerCase();
     let row = map.get(key);
     if (!row) {
-      row = { slug: key.replace(/[^a-z0-9]+/g, "-"), name: work.creator, works: 0, views: 0 };
+      row = { slug: slugifyTaxonomy(work.creator, "creator"), name: work.creator, works: 0, views: 0 };
       map.set(key, row);
     }
     if (!row.cover) {
       const cover = workCoverUrl(work);
       if (cover) {
         row.cover = cover;
+        row.coverPhoto = workCoverPhoto(work);
         row.coverTitle = work.title;
       }
     }
@@ -287,7 +326,7 @@ function buildCreators(catalog: ReturnType<typeof useCatalog>): CreatorRow[] {
     const key = collection.creator.toLowerCase();
     if (!map.has(key)) {
       map.set(key, {
-        slug: key.replace(/[^a-z0-9]+/g, "-"),
+        slug: slugifyTaxonomy(collection.creator, "creator"),
         name: collection.creator,
         works: 0,
         views: 0,
@@ -346,6 +385,7 @@ export function ArchiveCosplayersPage() {
                 {creator.cover ? (
                   <CoverImage
                     src={creator.cover}
+                    photo={creator.coverPhoto}
                     alt={
                       creator.coverTitle
                         ? `${creator.name} — cover from ${creator.coverTitle}`
@@ -356,12 +396,20 @@ export function ArchiveCosplayersPage() {
                   <UserIcon aria-hidden="true" />
                 )}
               </span>
-              <span className="u-creator-card-name">{creator.name}</span>
+              <Link
+                to={cosplayerPath(creator.name, catalog)}
+                className="u-creator-card-name"
+              >
+                {creator.name}
+              </Link>
               <span className="u-creator-card-meta">
                 {formatCount(creator.works)} works · {formatCount(creator.views)} views
               </span>
-              <Link to={`/?q=${encodeURIComponent(creator.name)}`} className="u-link u-link-button">
-                View works
+              <Link
+                to={cosplayerPath(creator.name, catalog)}
+                className="u-link u-link-button"
+              >
+                View profile
               </Link>
             </li>
           ))}
@@ -421,7 +469,11 @@ export function ArchivePopularPage() {
                 <span className="u-chart-rank">{String(index + 1).padStart(2, "0")}</span>
                 <span className={`u-chart-thumb u-cover ${TINT_CLASSES[index % 4]}`}>
                   {cover ? (
-                    <CoverImage src={cover} alt={`${work.title} by ${work.creator}`} />
+                    <CoverImage
+                      src={cover}
+                      photo={workCoverPhoto(work)}
+                      alt={`${work.title} by ${work.creator}`}
+                    />
                   ) : (
                     <span className="u-cover-mark" aria-hidden="true">
                       <ImageIcon />

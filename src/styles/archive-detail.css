@@ -1860,3 +1860,19 @@ a.ud-tag:hover {
   border-color: var(--u-accent);
   color: var(--u-accent);
 }
+
+/* Demo sign-in label: keeps /login honest about being a local demo. */
+.ud-demo-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 0.5rem;
+  padding: 0.2rem 0.45rem;
+  border: 1px solid rgba(247, 203, 70, 0.45);
+  background: rgba(247, 203, 70, 0.08);
+  color: var(--u-gold);
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  vertical-align: middle;
+}

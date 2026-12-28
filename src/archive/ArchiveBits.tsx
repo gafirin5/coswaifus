@@ -2,7 +2,13 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { EyeIcon, ImageIcon, StarIcon } from "./ArchiveIcons";
 import { isFavorite, pushToast, toggleFavorite, useFavorites } from "./archiveStore";
-import { coverUrl, mediaUrl } from "./archiveApi";
+import {
+  collectionCoverPhoto as apiCollectionCoverPhoto,
+  coverUrl,
+  photoImageUrl as apiPhotoImageUrl,
+  photoSrcSet,
+  workCoverPhoto as apiWorkCoverPhoto,
+} from "./archiveApi";
 import {
   TIER_LABEL,
   type ArchiveCollection,
@@ -183,7 +189,7 @@ const WORK_TINTS = ["u-tint-1", "u-tint-2", "u-tint-3", "u-tint-4"];
 
 /* Resolve the media URL of a single uploaded photo. */
 export function photoImageUrl(photo: ArchivePhoto): string {
-  return photo.url || mediaUrl(photo.file);
+  return apiPhotoImageUrl(photo);
 }
 
 /* Public URL for a work's cover (chosen cover, then first photo). */
@@ -191,17 +197,34 @@ export function workCoverUrl(work: ArchiveWork): string | undefined {
   return coverUrl(work);
 }
 
+/* Photo record behind a work's cover, for responsive srcSet rendering. */
+export function workCoverPhoto(work: ArchiveWork): ArchivePhoto | undefined {
+  return apiWorkCoverPhoto(work);
+}
+
+/* Photo record behind a collection's cover. */
+export function collectionCoverPhoto(
+  collection: ArchiveCollection,
+  works: ArchiveWork[],
+): ArchivePhoto | undefined {
+  return apiCollectionCoverPhoto(collection, works);
+}
+
 /* Public cover for a collection: first member work with an image. */
 export function collectionCoverUrl(
   collection: ArchiveCollection,
   works: ArchiveWork[],
 ): string | undefined {
+  const photo = apiCollectionCoverPhoto(collection, works);
+  if (photo) return photoImageUrl(photo);
   const members = works
     .filter((work) => work.collectionSlug === collection.slug)
     .map((work) => workCoverUrl(work))
     .filter((url): url is string => Boolean(url));
   return members[0];
 }
+
+export { mediaUrl, photoSrcSet, photoVariantUrl, photoLightboxUrl } from "./archiveApi";
 
 /*
  * Real uploaded image inside a `.u-cover` container. Falls back to the
@@ -210,24 +233,37 @@ export function collectionCoverUrl(
  */
 export function CoverImage({
   src,
+  photo,
+  srcSet,
+  sizes,
   alt,
   className = "",
   eager = false,
 }: {
   src?: string;
+  /* When given, supplies sm/md/lg srcSet and intrinsic width/height. */
+  photo?: ArchivePhoto;
+  srcSet?: string;
+  sizes?: string;
   alt: string;
   className?: string;
   eager?: boolean;
 }) {
   const [failed, setFailed] = useState(false);
+  const resolvedSrc = src ?? (photo ? apiPhotoImageUrl(photo) : undefined);
+  const resolvedSrcSet = srcSet ?? photoSrcSet(photo);
   useEffect(() => {
     setFailed(false);
-  }, [src]);
-  if (!src || failed) return null;
+  }, [resolvedSrc]);
+  if (!resolvedSrc || failed) return null;
   return (
     <img
-      src={src}
+      src={resolvedSrc}
+      srcSet={resolvedSrcSet || undefined}
+      sizes={resolvedSrcSet ? sizes ?? "(max-width: 640px) 50vw, 360px" : undefined}
       alt={alt}
+      width={photo?.width || undefined}
+      height={photo?.height || undefined}
       className={`u-cover-img ${className}`.trim()}
       loading={eager ? "eager" : "lazy"}
       decoding="async"
@@ -240,6 +276,7 @@ export function CoverImage({
 export function WorkCard({ work, index }: { work: ArchiveWork; index: number }) {
   const tint = WORK_TINTS[index % WORK_TINTS.length];
   const cover = workCoverUrl(work);
+  const coverPhoto = workCoverPhoto(work);
   return (
     <article className="u-card u-card-real">
       <Link
@@ -252,7 +289,11 @@ export function WorkCard({ work, index }: { work: ArchiveWork; index: number }) 
           <span className="u-card-tier">
             <TierBadge tier={work.tier} />
           </span>
-          <CoverImage src={cover} alt={`${work.title} by ${work.creator}`} />
+          <CoverImage
+            src={cover}
+            photo={coverPhoto}
+            alt={`${work.title} by ${work.creator}`}
+          />
           {!cover ? (
             <>
               <span className="u-cover-mark" aria-hidden="true">

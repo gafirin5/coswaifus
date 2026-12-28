@@ -17,6 +17,7 @@ import {
   WorkCardSkeleton,
   formatCount,
   serial,
+  workCoverPhoto,
   workCoverUrl,
 } from "./ArchiveBits";
 import {
@@ -362,6 +363,7 @@ export default function ArchiveHomePage() {
                 <span className="u-trend-thumb u-cover u-tint-2">
                   <CoverImage
                     src={workCoverUrl(work)}
+                    photo={workCoverPhoto(work)}
                     alt={`${work.title} by ${work.creator}`}
                   />
                 </span>
@@ -420,6 +422,7 @@ export default function ArchiveHomePage() {
                   <span className="u-cover-ring" aria-hidden="true" />
                   <CoverImage
                     src={workCoverUrl(work)}
+                    photo={workCoverPhoto(work)}
                     alt={`${work.title} by ${work.creator}`}
                   />
                   {!workCoverUrl(work) ? (

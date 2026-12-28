@@ -9,25 +9,52 @@
  * Env:
  *   PORT                 listen port (default 5173)
  *   UMBRA_STORAGE_DIR    catalog + media directory (default ./storage)
- *   UMBRA_ADMIN_TOKEN    optional bearer token guarding POST/PATCH/DELETE
+ *   UMBRA_ADMIN_PASSWORD admin password (recommended; min length not enforced)
+ *   UMBRA_ADMIN_TOKEN    legacy fallback for UMBRA_ADMIN_PASSWORD (bearer/API use)
+ *   UMBRA_*              generate storage/admin-password.txt when neither is set
  *   UMBRA_MAX_FILE_MB    per-file upload limit (default 25)
  *   UMBRA_DIST_DIR       built SPA directory (default ./dist)
+ *   UMBRA_BACKUP_*       automatic snapshot scheduler (see server/backup-scheduler.mjs)
+ *   UMBRA_STORAGE_DRIVER local (default) | r2 | s3; r2/s3 (or R2 or S3 creds,
+ *                        or <storage>/r2.json) keeps originals + variants in an
+ *                        object bucket and serves them from R2_PUBLIC_URL
  */
 import express from "express";
 import multer from "multer";
 import path from "node:path";
 import { promises as fs } from "node:fs";
-import { randomBytes, createHash, timingSafeEqual } from "node:crypto";
-import { createStorage, sniffImage } from "./storage.mjs";
+import { randomBytes, randomUUID, createHash } from "node:crypto";
+import { ZipArchive } from "archiver";
+import { createStorage, isMediaFilename, sniffImage } from "./storage.mjs";
+import { createObjectStore, loadObjectStoreConfig } from "./object-store.mjs";
+import { VARIANT_TIERS } from "./images.mjs";
+import {
+  BackupError,
+  appendBackupEntries,
+  collectBackupFiles,
+  stageBackupArchive,
+} from "./backup.mjs";
+import { AUTO_BACKUP_FILE_RE, createBackupScheduler } from "./backup-scheduler.mjs";
+import { createSeoRouter } from "./seo.mjs";
+import { CSRF_HEADER, SESSION_COOKIE, createAdminAuth } from "./auth.mjs";
+import {
+  createMediaSecurityHeaders,
+  createSecurityHeaders,
+  resolveMediaOrigins,
+  resolvePublicUrl,
+  securityConfig,
+} from "./security.mjs";
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 5173);
 const STORAGE_DIR = path.resolve(ROOT, process.env.UMBRA_STORAGE_DIR || "storage");
 const DIST_DIR = path.resolve(ROOT, process.env.UMBRA_DIST_DIR || "dist");
-const ADMIN_TOKEN = (process.env.UMBRA_ADMIN_TOKEN || "").trim();
 const parsedMaxFileMb = Number(process.env.UMBRA_MAX_FILE_MB ?? 25);
 const MAX_FILE_MB = Number.isFinite(parsedMaxFileMb) && parsedMaxFileMb > 0 ? parsedMaxFileMb : 25;
 const MAX_FILE_BYTES = MAX_FILE_MB * 1024 * 1024;
+const parsedMaxBackupMb = Number(process.env.UMBRA_MAX_BACKUP_MB ?? 500);
+const MAX_BACKUP_MB = Number.isFinite(parsedMaxBackupMb) && parsedMaxBackupMb > 0 ? parsedMaxBackupMb : 500;
+const MAX_BACKUP_BYTES = Math.max(1, Math.floor(MAX_BACKUP_MB * 1024 * 1024));
 const MAX_FILES_PER_UPLOAD = 40;
 const TIERS = ["innocent", "lewd", "sinful"];
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,79}$/;
@@ -35,19 +62,63 @@ const ID_RE = /^[a-z0-9][a-z0-9-]{0,99}$/;
 const PHOTO_ID_RE = /^[a-z0-9][a-z0-9-]{0,79}$/;
 const EXT_MIME = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif", avif: "image/avif" };
 
-const storage = createStorage(STORAGE_DIR);
+let objectStore = null;
+let objectStoreConfig = null;
+try {
+  objectStoreConfig = loadObjectStoreConfig(process.env);
+  if (objectStoreConfig) objectStore = createObjectStore(objectStoreConfig);
+} catch (err) {
+  console.error(`[umbra] object storage configuration error: ${err && err.message ? err.message : err}`);
+  process.exit(1);
+}
+
+const storage = createStorage(STORAGE_DIR, { objectStore });
 await storage.init();
 await storage.load();
+
+const adminAuth = await createAdminAuth({ storageDir: STORAGE_DIR, env: process.env });
+
+/*
+ * Automatic snapshots share this queue with uploads, deletes and restores so
+ * a backup never reads half-written media or a catalog mid-swap.
+ */
+const backupScheduler = createBackupScheduler({ storage, storageDir: STORAGE_DIR, root: ROOT });
+const runSerialized = backupScheduler.serialize;
+
+/* Surface a restore that was interrupted mid-swap on the previous boot. */
+{
+  const recovery = storage.lastRecovery ? storage.lastRecovery() : { interrupted: false };
+  if (recovery && recovery.interrupted) {
+    console.warn(
+      `[umbra] restore was interrupted on a previous run (started ${recovery.startedAt || "unknown"}); ${
+        recovery.rolledBack ? "previous storage rolled back" : "no rollback needed"
+      }`,
+    );
+  }
+}
+
+/* Backfill variants for existing photos (non-blocking, never fatal). */
+void storage
+  .ensureVariants()
+  .then((summary) => {
+    if (summary.processed > 0 || summary.failed > 0) {
+      console.log(
+        `[umbra] variant backfill: processed=${summary.processed} variants=${summary.variants} failed=${summary.failed}`,
+      );
+    }
+  })
+  .catch((err) => console.warn(`[umbra] variant backfill failed: ${err && err.message ? err.message : err}`));
 
 /* ------------------------------------------------------------------ */
 /* Errors + helpers                                                   */
 /* ------------------------------------------------------------------ */
 
 class ApiError extends Error {
-  constructor(status, code, message) {
+  constructor(status, code, message, extra = null) {
     super(message);
     this.status = status;
     this.code = code;
+    this.extra = extra;
   }
 }
 
@@ -96,6 +167,15 @@ function optDescription(value) {
   if (typeof value !== "string") throw new ApiError(400, "invalid_field", "description must be a string");
   if (value.length > 5000) throw new ApiError(400, "invalid_field", "description must be 5000 characters or fewer");
   return value;
+}
+
+function optCharacter(value) {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== "string") throw new ApiError(400, "invalid_field", "character must be a string");
+  const trimmed = value.trim();
+  if (trimmed.length > 120) throw new ApiError(400, "invalid_field", "character must be 120 characters or fewer");
+  return trimmed;
 }
 
 function reqTier(value) {
@@ -156,6 +236,34 @@ function sortedPhotos(work) {
   return [...(work.photos || [])].sort((a, b) => a.order - b.order);
 }
 
+function mediaPublicUrl(file) {
+  if (objectStore) {
+    try {
+      return objectStore.publicUrl(`media/${file}`);
+    } catch {
+      return `/media/${file}`;
+    }
+  }
+  return `/media/${file}`;
+}
+
+function publicVariants(variants) {
+  const out = {};
+  if (!variants || typeof variants !== "object") return out;
+  for (const tier of VARIANT_TIERS) {
+    const variant = variants[tier];
+    if (!variant || typeof variant.file !== "string") continue;
+    out[tier] = {
+      file: variant.file,
+      ...(variant.width ? { width: variant.width } : {}),
+      ...(variant.height ? { height: variant.height } : {}),
+      ...(variant.bytes !== undefined ? { bytes: variant.bytes } : {}),
+      url: mediaPublicUrl(variant.file),
+    };
+  }
+  return out;
+}
+
 function publicWork(work) {
   const photos = sortedPhotos(work);
   const coverPhoto = photos.find((p) => p.id === work.coverPhotoId);
@@ -163,6 +271,7 @@ function publicWork(work) {
     id: work.id,
     title: work.title,
     creator: work.creator,
+    ...(typeof work.character === "string" && work.character.trim() ? { character: work.character.trim() } : {}),
     tier: work.tier,
     description: work.description ?? "",
     tags: Array.isArray(work.tags) ? work.tags : [],
@@ -176,13 +285,16 @@ function publicWork(work) {
       ...(p.originalName ? { originalName: p.originalName } : {}),
       ...(p.width ? { width: p.width } : {}),
       ...(p.height ? { height: p.height } : {}),
+      ...(p.bytes !== undefined ? { bytes: p.bytes } : {}),
+      ...(p.dominantColor ? { dominantColor: p.dominantColor } : {}),
+      variants: publicVariants(p.variants),
       addedAt: p.addedAt,
       order: p.order,
-      url: `/media/${p.file}`,
+      url: mediaPublicUrl(p.file),
     })),
     coverPhotoId: work.coverPhotoId ?? null,
   };
-  if (coverPhoto) out.cover = `/media/${coverPhoto.file}`;
+  if (coverPhoto) out.cover = mediaPublicUrl(coverPhoto.file);
   return out;
 }
 
@@ -242,23 +354,54 @@ function deriveCatalog(state) {
 /* Auth                                                               */
 /* ------------------------------------------------------------------ */
 
-function tokenMatches(candidate) {
-  // Hash both sides so timingSafeEqual always compares equal-length buffers
-  // and the comparison does not leak the configured token's length.
-  const a = createHash("sha256").update(String(candidate)).digest();
-  const b = createHash("sha256").update(ADMIN_TOKEN).digest();
-  return timingSafeEqual(a, b);
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+function clientIp(req) {
+  return req.ip || (req.socket && req.socket.remoteAddress) || "unknown";
 }
 
-function requireAdmin(req, _res, next) {
-  if (!ADMIN_TOKEN) return next();
+function authenticateAdmin(req) {
+  const cookieSession = adminAuth.getCookieSession(req);
+  if (cookieSession) return { method: "cookie", payload: cookieSession };
+
   const header = req.get("authorization") || "";
   const bearer = header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : "";
   const supplied = bearer || (req.get("x-admin-token") || "").trim();
-  if (!supplied || !tokenMatches(supplied)) {
-    return next(new ApiError(401, "unauthorized", "Admin token required"));
+  if (supplied && adminAuth.verifyPassword(supplied)) return { method: "token", payload: null };
+  return null;
+}
+
+function requireAdmin(req, _res, next) {
+  const auth = authenticateAdmin(req);
+  if (!auth) return next(new ApiError(401, "unauthorized", "Admin authentication required"));
+  if (auth.method === "cookie" && !SAFE_METHODS.has(req.method)) {
+    const supplied = req.get(CSRF_HEADER) || "";
+    if (!adminAuth.verifyCsrf(auth.payload, supplied)) {
+      return next(new ApiError(403, "csrf_required", "Missing or invalid CSRF token"));
+    }
   }
+  req.admin = auth;
   return next();
+}
+
+function sessionResponse(req, auth) {
+  if (auth.method === "cookie") {
+    const payload = auth.payload;
+    return {
+      authenticated: true,
+      csrfToken: adminAuth.csrfTokenFor(payload),
+      expiresAt: new Date(payload.exp).toISOString(),
+      remember: Boolean(payload.remember),
+      method: "cookie",
+    };
+  }
+  return {
+    authenticated: true,
+    csrfToken: null,
+    expiresAt: null,
+    remember: false,
+    method: "token",
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -306,13 +449,26 @@ function validateUploadedFiles(files) {
 /* App                                                                */
 /* ------------------------------------------------------------------ */
 
+const SECURITY = securityConfig();
+const PUBLIC_URL = resolvePublicUrl(process.env);
+
 const app = express();
 app.disable("x-powered-by");
-app.use((_req, res, next) => {
-  res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-  next();
-});
+/*
+ * Trust exactly one proxy hop by default so req.ip / req.secure come from the
+ * platform proxy, not from client-supplied X-Forwarded-* headers. Override with
+ * UMBRA_TRUST_PROXY (a hop count, "loopback"/"uniquelocal"/subnet list, or
+ * "false" to disable).
+ */
+app.set("trust proxy", SECURITY.trustProxy);
+app.use(
+  createSecurityHeaders({
+    publicUrl: PUBLIC_URL,
+    mediaOrigins: resolveMediaOrigins(process.env),
+    objectStore: objectStore ? objectStore.config : null,
+    hsts: SECURITY.hsts,
+  }),
+);
 
 const api = express.Router();
 api.use(express.json({ limit: "1mb", strict: true }));
@@ -324,6 +480,98 @@ api.use((_req, res, next) => {
 api.get("/health", (_req, res) => {
   res.json({ ok: true });
 });
+
+api.get("/config", (_req, res) => {
+  const driver = objectStore ? "object" : "local";
+  const prefix = objectStore && objectStore.config.prefix ? `${objectStore.config.prefix}/` : "";
+  let mediaBaseUrl = "/media";
+  if (objectStore && objectStore.config.publicUrl) {
+    mediaBaseUrl = `${objectStore.config.publicUrl}/${prefix}media`;
+  }
+  res.json({ storage: { driver, mediaBaseUrl } });
+});
+
+/* --------------------------- admin auth --------------------------- */
+
+api.get("/admin/session", (req, res) => {
+  const auth = authenticateAdmin(req);
+  if (!auth) {
+    res.json({ authenticated: false });
+    return;
+  }
+  res.json(sessionResponse(req, auth));
+});
+
+api.post(
+  "/admin/login",
+  ah(async (req, res) => {
+    const ip = clientIp(req);
+    const limit = adminAuth.checkLoginRateLimit(ip);
+
+    const body = req.body;
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      throw new ApiError(400, "invalid_body", "JSON object body required");
+    }
+    const password = typeof body.password === "string" ? body.password : "";
+    const remember = body.remember === true;
+
+    /*
+     * The per-IP limiter only blocks WRONG passwords from a noisy IP. A valid
+     * password always succeeds (and clears that IP's counter), so one noisy
+     * address can never lock the owner out, and other IPs are unaffected.
+     * Verification always runs so the response timing does not reveal whether
+     * the IP is currently limited.
+     */
+    const passwordOk = await adminAuth.verifyLoginPassword(password);
+    if (!passwordOk) {
+      if (limit.limited) {
+        res.setHeader("Retry-After", String(limit.retryAfter));
+        throw new ApiError(
+          429,
+          "rate_limited",
+          `Too many failed login attempts. Try again in ${limit.retryAfter} seconds.`,
+          { retryAfter: limit.retryAfter },
+        );
+      }
+      adminAuth.recordFailedLogin(ip);
+      throw new ApiError(401, "invalid_credentials", "Invalid password");
+    }
+
+    adminAuth.resetFailedLogins(ip);
+    const session = adminAuth.createSession({ remember });
+    res.cookie(
+      SESSION_COOKIE,
+      session.token,
+      adminAuth.cookieOptions({ secure: adminAuth.isSecureRequest(req), remember }),
+    );
+    res.json({
+      authenticated: true,
+      csrfToken: session.csrfToken,
+      expiresAt: new Date(session.payload.exp).toISOString(),
+      remember,
+      method: "cookie",
+    });
+  }),
+);
+
+api.post(
+  "/admin/logout",
+  ah(async (req, res) => {
+    const payload = adminAuth.getCookieSession(req);
+    if (payload) {
+      const supplied = req.get(CSRF_HEADER) || "";
+      if (!adminAuth.verifyCsrf(payload, supplied)) {
+        throw new ApiError(403, "csrf_required", "Missing or invalid CSRF token");
+      }
+      adminAuth.revokeSession(payload);
+    }
+    res.clearCookie(
+      SESSION_COOKIE,
+      adminAuth.clearCookieOptions({ secure: adminAuth.isSecureRequest(req) }),
+    );
+    res.json({ ok: true });
+  }),
+);
 
 api.get(
   "/catalog",
@@ -361,6 +609,7 @@ api.post(
 
     const title = reqString(body.title, "title", { min: 1, max: 160 });
     const creator = reqString(body.creator, "creator", { min: 1, max: 100 });
+    const character = optCharacter(body.character) ?? "";
     const tier = reqTier(body.tier);
     const description = optDescription(body.description) ?? "";
     const tags = parseTags(body.tags) ?? [];
@@ -388,6 +637,7 @@ api.post(
         id,
         title,
         creator,
+        ...(character ? { character } : {}),
         tier,
         description,
         tags,
@@ -416,6 +666,7 @@ api.patch(
     const patch = {};
     if (body.title !== undefined) patch.title = reqString(body.title, "title", { min: 1, max: 160 });
     if (body.creator !== undefined) patch.creator = reqString(body.creator, "creator", { min: 1, max: 100 });
+    if (body.character !== undefined) patch.character = optCharacter(body.character);
     if (body.tier !== undefined) patch.tier = reqTier(body.tier);
     if (body.description !== undefined) patch.description = optDescription(body.description);
     if (body.tags !== undefined) patch.tags = parseTags(body.tags);
@@ -436,6 +687,11 @@ api.patch(
           throw new ApiError(400, "unknown_photo", "coverPhotoId does not belong to this work");
         }
       }
+      if (patch.character !== undefined) {
+        if (patch.character === null || patch.character === "") delete target.character;
+        else target.character = patch.character;
+        delete patch.character;
+      }
       Object.assign(target, patch);
       target.updatedAt = Date.now();
       return target;
@@ -448,18 +704,18 @@ api.patch(
 api.delete(
   "/works/:id",
   requireAdmin,
-  ah(async (req, res) => {
+  ah((req, res) =>
+    runSerialized(async () => {
     const removed = await storage.mutate((draft) => {
       const index = draft.works.findIndex((w) => w.id === req.params.id);
       if (index === -1) throw new ApiError(404, "work_not_found", "Work not found");
       const [work] = draft.works.splice(index, 1);
       return work;
     });
-    for (const photo of removed.photos || []) {
-      await storage.deleteMedia(photo.file).catch(() => undefined);
-    }
+    await Promise.all((removed.photos || []).map((photo) => storage.deletePhotoMedia(photo)));
     res.json({ ok: true, id: removed.id });
-  }),
+    }),
+  ),
 );
 
 /* ---------------------------- photos ------------------------------ */
@@ -468,7 +724,8 @@ api.post(
   "/works/:id/photos",
   requireAdmin,
   upload.array("photos", MAX_FILES_PER_UPLOAD),
-  ah(async (req, res) => {
+  ah((req, res) =>
+    runSerialized(async () => {
     const validated = validateUploadedFiles(req.files);
     // Fail fast if the work does not exist before writing any files.
     const current = await storage.getState();
@@ -486,6 +743,10 @@ api.post(
         for (const { file, info } of validated) {
           const saved = await storage.saveMedia(file.buffer, info);
           written.push(saved.file);
+          for (const tier of VARIANT_TIERS) {
+            const variant = saved.variants?.[tier];
+            if (variant && variant.file) written.push(variant.file);
+          }
           const originalName = safeOriginalName(file.originalname);
           const photo = {
             id: randomBytes(8).toString("hex"),
@@ -493,6 +754,9 @@ api.post(
             ...(originalName ? { originalName } : {}),
             ...(saved.width ? { width: saved.width } : {}),
             ...(saved.height ? { height: saved.height } : {}),
+            ...(saved.bytes !== undefined ? { bytes: saved.bytes } : {}),
+            ...(saved.dominantColor ? { dominantColor: saved.dominantColor } : {}),
+            variants: saved.variants || {},
             addedAt: Date.now(),
             order: nextOrder,
           };
@@ -508,13 +772,15 @@ api.post(
       await Promise.all(written.map((file) => storage.deleteMedia(file).catch(() => undefined)));
       throw err;
     }
-  }),
+    }),
+  ),
 );
 
 api.delete(
   "/works/:id/photos/:photoId",
   requireAdmin,
-  ah(async (req, res) => {
+  ah((req, res) =>
+    runSerialized(async () => {
     const removed = await storage.mutate((draft) => {
       const target = draft.works.find((w) => w.id === req.params.id);
       if (!target) throw new ApiError(404, "work_not_found", "Work not found");
@@ -532,9 +798,10 @@ api.delete(
       target.updatedAt = Date.now();
       return { photo, work: target };
     });
-    await storage.deleteMedia(removed.photo.file).catch(() => undefined);
+    await storage.deletePhotoMedia(removed.photo);
     res.json(publicWork(removed.work));
-  }),
+    }),
+  ),
 );
 
 api.patch(
@@ -662,6 +929,204 @@ api.delete(
   }),
 );
 
+/* ---------------------- backup / restore -------------------------- */
+
+const restoreUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, storage.restoreUploadDir),
+    filename: (_req, _file, cb) => cb(null, `upload-${randomUUID()}.zip`),
+  }),
+  limits: {
+    fileSize: MAX_BACKUP_BYTES,
+    files: 1,
+    fields: 5,
+    fieldSize: 64 * 1024,
+    parts: 8,
+  },
+});
+
+function restoreUploadSingle(req, res, next) {
+  restoreUpload.single("backup")(req, res, (err) => {
+    if (!err) return next();
+    if (err instanceof multer.MulterError) {
+      if (err.code === "LIMIT_FILE_SIZE") {
+        return next(new ApiError(413, "backup_too_large", `Backup archive must be ${MAX_BACKUP_MB} MB or smaller`));
+      }
+      if (err.code === "LIMIT_FILE_COUNT" || err.code === "LIMIT_PART_COUNT" || err.code === "LIMIT_UNEXPECTED_FILE") {
+        return next(new ApiError(400, "invalid_backup", "Attach one .zip archive in the multipart field 'backup'"));
+      }
+      return next(new ApiError(400, "invalid_multipart", `Malformed multipart upload: ${err.message}`));
+    }
+    return next(err);
+  });
+}
+
+api.get(
+  "/backup",
+  requireAdmin,
+  ah(async (_req, res) => {
+    const snapshot = await runSerialized(async () => {
+      // Best-effort: generate variants for older photos so backups include them.
+      await storage.ensureVariants().catch(() => undefined);
+      const state = await storage.getState();
+      return collectBackupFiles({
+        state,
+        storage,
+        onWarn: (message) => console.warn(`[umbra] ${message}`),
+      });
+    });
+    const { files, filename } = snapshot;
+
+    res.status(200);
+    res.setHeader("Content-Type", "application/zip");
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+
+    await new Promise((resolve, reject) => {
+      let settled = false;
+      const finish = (err) => {
+        if (settled) return;
+        settled = true;
+        if (err) {
+          if (res.headersSent) {
+            res.destroy();
+            resolve();
+          } else {
+            res.removeHeader("Content-Disposition");
+            res.removeHeader("Content-Type");
+            reject(err);
+          }
+        } else {
+          resolve();
+        }
+      };
+
+      const archive = new ZipArchive({ zlib: { level: 6 } });
+      archive.on("warning", (err) => {
+        if (err && err.code === "ENOENT") {
+          console.warn(`[umbra] backup warning: ${err.message}`);
+        } else {
+          finish(err);
+        }
+      });
+      archive.on("error", finish);
+      res.on("finish", () => finish());
+      res.on("close", () => {
+        if (!res.writableEnded) {
+          if (typeof archive.abort === "function") archive.abort();
+          finish(new Error("Client closed backup stream"));
+        }
+      });
+
+      archive.pipe(res);
+      appendBackupEntries(archive, { state: snapshot.state, files, storage })
+        .then(() => archive.finalize())
+        .catch(finish);
+    });
+  }),
+);
+
+api.get(
+  "/backups",
+  requireAdmin,
+  ah(async (_req, res) => {
+    const status = backupScheduler.status();
+    const backups = await backupScheduler.listBackups();
+    res.json({
+      backups,
+      intervalHours: status.intervalHours,
+      keep: status.keep,
+      enabled: status.enabled,
+    });
+  }),
+);
+
+api.post(
+  "/backups",
+  requireAdmin,
+  ah(async (_req, res) => {
+    let result;
+    try {
+      result = await backupScheduler.createSnapshot({ reason: "manual", force: true });
+    } catch (err) {
+      const message = err && err.message ? err.message : "Could not create backup";
+      console.error(`[umbra-backup] manual snapshot failed: ${message}`);
+      throw new ApiError(500, "backup_failed", message);
+    }
+    res.status(201).json({ backup: result.backup, backups: result.backups });
+  }),
+);
+
+api.get(
+  "/backups/:file",
+  requireAdmin,
+  ah(async (req, res) => {
+    const file = req.params.file;
+    if (typeof file !== "string" || !AUTO_BACKUP_FILE_RE.test(file)) {
+      throw new ApiError(404, "backup_not_found", "Backup not found");
+    }
+    const dir = path.resolve(backupScheduler.status().dir);
+    const resolved = path.resolve(dir, file);
+    if (path.dirname(resolved) !== dir) throw new ApiError(404, "backup_not_found", "Backup not found");
+    let stat;
+    try {
+      stat = await fs.stat(resolved);
+    } catch {
+      throw new ApiError(404, "backup_not_found", "Backup not found");
+    }
+    if (!stat.isFile()) throw new ApiError(404, "backup_not_found", "Backup not found");
+    res.setHeader("Content-Type", "application/zip");
+    res.setHeader("Content-Disposition", `attachment; filename="${file}"`);
+    res.setHeader("Content-Length", String(stat.size));
+    res.setHeader("Cache-Control", "no-store");
+    res.sendFile(resolved, { dotfiles: "deny" }, (err) => {
+      if (!err || res.headersSent) return;
+      if (err.code === "ENOENT" || err.status === 404) {
+        return res.status(404).json({ error: { code: "backup_not_found", message: "Backup not found" } });
+      }
+      return res.status(500).json({ error: { code: "backup_failed", message: "Could not read backup" } });
+    });
+  }),
+);
+
+api.post(
+  "/restore",
+  requireAdmin,
+  restoreUploadSingle,
+  ah((req, res) =>
+    runSerialized(async () => {
+    const file = req.file;
+    if (!file) {
+      throw new ApiError(400, "no_backup", "Attach a .zip backup in the multipart field 'backup'");
+    }
+    const stagingDir = path.join(storage.root, `.restore-staging-${randomUUID()}`);
+    let stagingCreated = false;
+    try {
+      await fs.mkdir(stagingDir, { recursive: true });
+      stagingCreated = true;
+      const { counts } = await stageBackupArchive({ zipPath: file.path, stagingDir });
+      await storage.replaceWithStaging(stagingDir);
+      const generated = await storage.ensureVariants().catch(() => ({ variants: 0 }));
+      res.json({
+        ok: true,
+        works: counts.works,
+        collections: counts.collections,
+        photos: counts.photos,
+        media: counts.media,
+        variants: counts.variants,
+        generatedVariants: generated.variants || 0,
+        backupBytes: file.size,
+        restoredAt: Date.now(),
+      });
+    } finally {
+      if (stagingCreated) await fs.rm(stagingDir, { recursive: true, force: true }).catch(() => undefined);
+      if (file.path) await fs.unlink(file.path).catch(() => undefined);
+    }
+    }),
+  ),
+);
+
 api.use((_req, res) => {
   res.status(404).json({ error: { code: "not_found", message: "API route not found" } });
 });
@@ -670,14 +1135,38 @@ app.use("/api", api);
 
 /* ------------------------------ media ----------------------------- */
 
+const mediaSecurityHeaders = createMediaSecurityHeaders();
+
 function mediaFileHandler(req, res, next) {
   const file = req.params.file;
+  if (objectStore) {
+    if (!isMediaFilename(file)) return next(new ApiError(404, "media_not_found", "Media not found"));
+    const ext = file.split(".").pop().toLowerCase();
+    res.setHeader("Content-Type", EXT_MIME[ext] || "application/octet-stream");
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    res.setHeader("Content-Disposition", "inline");
+    mediaSecurityHeaders(req, res, () => undefined);
+    if (objectStore.config.publicUrl) {
+      return res.redirect(302, objectStore.publicUrl(`media/${file}`));
+    }
+    return objectStore
+      .get(`media/${file}`)
+      .then((object) => {
+        if (!object || !object.body) {
+          return next(new ApiError(404, "media_not_found", "Media not found"));
+        }
+        res.setHeader("Content-Length", String(object.body.length));
+        return res.end(req.method === "HEAD" ? undefined : object.body);
+      })
+      .catch((err) => next(err));
+  }
   const resolved = storage.resolveMedia(file);
   if (!resolved) return next(new ApiError(404, "media_not_found", "Media not found"));
   const ext = file.split(".").pop().toLowerCase();
   res.setHeader("Content-Type", EXT_MIME[ext] || "application/octet-stream");
   res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
   res.setHeader("Content-Disposition", "inline");
+  mediaSecurityHeaders(req, res, () => undefined);
   return res.sendFile(resolved, { dotfiles: "deny" }, (err) => {
     if (!err) return;
     if (res.headersSent) return;
@@ -692,6 +1181,10 @@ function mediaFileHandler(req, res, next) {
 app.get("/media/:file", mediaFileHandler);
 app.head("/media/:file", mediaFileHandler);
 app.use("/media", (_req, _res, next) => next(new ApiError(404, "media_not_found", "Media not found")));
+
+/* ------------------------- dynamic SEO ---------------------------- */
+
+app.use(createSeoRouter({ storage, deriveCatalog }));
 
 /* ------------------------- static SPA (prod) ---------------------- */
 
@@ -744,10 +1237,19 @@ app.use((err, req, res, next) => {
   let code = "internal_error";
   let message = "Internal server error";
 
-  if (err instanceof ApiError) {
+  if (err instanceof ApiError || err instanceof BackupError) {
     status = err.status;
     code = err.code;
     message = err.message;
+  } else if (err && err.name === "ObjectStoreError") {
+    status = 503;
+    code = "storage_unavailable";
+    message = "Media storage is temporarily unavailable";
+    console.error(`[umbra] object storage error: ${err.message}`);
+  } else if (err && typeof err.status === "number" && typeof err.code === "string" && err.status >= 400 && err.status < 600) {
+    status = err.status;
+    code = err.code;
+    message = err.expose === false ? "Request failed" : err.message;
   } else if (err instanceof multer.MulterError) {
     status = err.code === "LIMIT_FILE_SIZE" ? 413 : 400;
     code = err.code === "LIMIT_FILE_SIZE" ? "file_too_large" : "invalid_multipart";
@@ -783,19 +1285,36 @@ app.use((err, req, res, next) => {
     console.error("[umbra] unhandled error:", err);
   }
 
-  res.status(status).json({ error: { code, message } });
+  res.status(status).json({ error: { code, message, ...(err && err.extra ? err.extra : {}) } });
 });
 
 const server = app.listen(PORT, "0.0.0.0", () => {
   const mode = hasDist ? "API + SPA" : "API only (dist/ not built)";
   console.log(`[umbra] ${mode} listening on http://0.0.0.0:${PORT}`);
   console.log(`[umbra] storage: ${STORAGE_DIR}`);
-  console.log(`[umbra] admin token: ${ADMIN_TOKEN ? "required for writes" : "not set (local-first writes open)"}`);
+  if (objectStore) {
+    const { bucket, prefix, endpoint } = objectStore.config;
+    console.log(
+      `[umbra] media storage: r2 bucket=${bucket} prefix=${prefix || "(none)"} endpoint=${endpoint} publicUrl=${objectStore.config.publicUrl ? "configured" : "proxy /media"}`,
+    );
+  } else {
+    console.log("[umbra] media storage: local (media/)");
+  }
+  console.log(`[umbra] admin auth: required (password source: ${adminAuth.passwordSource})`);
+  backupScheduler.start();
 });
 
+let shuttingDown = false;
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => {
-    server.close(() => process.exit(0));
-    setTimeout(() => process.exit(0), 3000).unref();
+    if (shuttingDown) return;
+    shuttingDown = true;
+    // Let an in-flight snapshot finish before exiting; never hang on shutdown.
+    const forceExit = setTimeout(() => process.exit(0), 8000);
+    forceExit.unref();
+    backupScheduler.stop().finally(() => {
+      server.close(() => process.exit(0));
+      setTimeout(() => process.exit(0), 3000).unref();
+    });
   });
 }
