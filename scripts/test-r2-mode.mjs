@@ -1,5 +1,5 @@
 /*
- * End-to-end tests for Umbra Archive running in R2 / S3 object-storage mode.
+ * End-to-end tests for Coswaifus Archive running in R2 / S3 object-storage mode.
  *
  * Each test group spawns its own server (server/index.mjs) on a free ephemeral
  * port with a throwaway UMBRA_STORAGE_DIR, pointed at an in-process mock S3
@@ -276,7 +276,7 @@ function startMockPublic(objects) {
 /* Server harness                                                     */
 /* ------------------------------------------------------------------ */
 
-function freePort() {
+export function freePort() {
   return new Promise((resolve, reject) => {
     const probe = net.createServer();
     probe.once("error", reject);
@@ -287,16 +287,16 @@ function freePort() {
   });
 }
 
-const servers = new Set();
-const tempDirs = new Set();
+export const servers = new Set();
+export const tempDirs = new Set();
 
-async function makeTempDir(prefix = "umbra-r2-test-") {
+export async function makeTempDir(prefix = "umbra-r2-test-") {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
   tempDirs.add(dir);
   return dir;
 }
 
-async function startServer({ storage, env = {} } = {}) {
+export async function startServer({ storage, env = {} } = {}) {
   const port = await freePort();
   const storageDir = storage ?? path.join(await makeTempDir(), "storage");
   const clean = {};

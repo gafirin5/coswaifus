@@ -165,6 +165,52 @@ function formatSessionExpiry(expiresAt?: string | null): string | null {
   });
 }
 
+const SESSION_WARN_WINDOW_MS = 15 * 60 * 1000;
+const SESSION_WARN_MAX_MS = 2_147_483_647;
+
+function formatRemaining(ms: number): string {
+  const totalMinutes = Math.max(1, Math.ceil(ms / 60000));
+  if (totalMinutes < 60) return `${totalMinutes} min`;
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours < 24) return minutes > 0 ? `${hours} h ${minutes} min` : `${hours} h`;
+  return `${Math.floor(hours / 24)} d ${hours % 24} h`;
+}
+
+/* Time until the admin session expires, refreshed once a minute and at expiry. */
+function useSessionRemaining(expiresAt?: string | null): number | null {
+  const target = useMemo(() => {
+    if (!expiresAt) return null;
+    const parsed = Date.parse(expiresAt);
+    return Number.isFinite(parsed) ? parsed : null;
+  }, [expiresAt]);
+  const [remaining, setRemaining] = useState<number | null>(() =>
+    target === null ? null : target - Date.now(),
+  );
+
+  useEffect(() => {
+    if (target === null) {
+      setRemaining(null);
+      return;
+    }
+    let minuteTimer: number | undefined;
+    let expiryTimer: number | undefined;
+    const update = () => setRemaining(target - Date.now());
+    update();
+    minuteTimer = window.setInterval(update, 60_000);
+    const delay = target - Date.now();
+    if (delay <= SESSION_WARN_MAX_MS) {
+      expiryTimer = window.setTimeout(update, Math.max(0, delay) + 500);
+    }
+    return () => {
+      window.clearInterval(minuteTimer);
+      if (expiryTimer !== undefined) window.clearTimeout(expiryTimer);
+    };
+  }, [target]);
+
+  return remaining;
+}
+
 function parseTagsInput(value: string): string[] {
   const out: string[] = [];
   for (const raw of value.split(/[,\n]/)) {
@@ -1024,12 +1070,22 @@ function PhotoManager({
             JPEG, PNG, WebP, GIF or AVIF · up to 25 MB each · up to 40 files per upload
           </span>
           {uploading ? (
-            <progress
-              className="us-progress"
-              value={progress}
-              max={100}
-              aria-label="Upload progress"
-            />
+            <span className="us-drop-progress-row">
+              <progress
+                className="us-progress"
+                value={progress}
+                max={100}
+                role="progressbar"
+                aria-label={`Uploading photos, ${progress}%`}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={progress}
+                aria-valuetext={`${progress}%`}
+              />
+              <span className="us-drop-percent" aria-hidden="true">
+                {progress}%
+              </span>
+            </span>
           ) : null}
         </div>
 
@@ -1699,6 +1755,7 @@ function StudioDesk({ session, onLoggedOut }: { session: AdminSession; onLoggedO
   const [confirm, setConfirm] = useState<ConfirmOptions | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const remainingMs = useSessionRemaining(session.expiresAt);
 
   const sortedWorks = useMemo(
     () =>
@@ -1964,6 +2021,8 @@ function StudioDesk({ session, onLoggedOut }: { session: AdminSession; onLoggedO
   }
 
   const expiryLabel = formatSessionExpiry(session.expiresAt);
+  const sessionSoon =
+    remainingMs !== null && remainingMs > 0 && remainingMs <= SESSION_WARN_WINDOW_MS;
 
   return (
     <div className="us-page u-shell">
@@ -2030,14 +2089,28 @@ function StudioDesk({ session, onLoggedOut }: { session: AdminSession; onLoggedO
             </button>
           </div>
           <div className="us-session">
-            <div className="us-session-status">
+            <div
+              className={`us-session-status${sessionSoon ? " is-soon" : ""}`}
+              role="status"
+              aria-live="polite"
+              data-impeccable-ignore="nested-cards"
+            >
               <span className="us-session-icon" aria-hidden="true">
                 <ShieldIcon />
               </span>
               <span>
-                <strong>Admin session active</strong>
+                <strong>
+                  {sessionSoon ? "Session expiring soon" : "Admin session active"}
+                  {sessionSoon ? (
+                    <span className="us-session-pill">
+                      {formatRemaining(remainingMs ?? 0)} left
+                    </span>
+                  ) : null}
+                </strong>
                 <small>
-                  Signed in on this browser{expiryLabel ? ` · expires ${expiryLabel}` : ""}.
+                  {sessionSoon
+                    ? `Expires ${expiryLabel ?? "shortly"}. Finish or save your work now; you’ll be asked to sign in again.`
+                    : `Signed in on this browser${expiryLabel ? ` · expires ${expiryLabel}` : ""}.`}
                 </small>
               </span>
             </div>
@@ -2482,6 +2555,7 @@ export default function ArchiveStudioPage() {
     const expiresAt = Date.parse(auth.session.expiresAt);
     if (!Number.isFinite(expiresAt)) return;
     const delay = Math.max(0, expiresAt - Date.now());
+    if (delay > SESSION_WARN_MAX_MS) return;
     const timer = window.setTimeout(() => {
       setAuth((current) =>
         current.status === "authenticated"
@@ -2491,7 +2565,7 @@ export default function ArchiveStudioPage() {
             }
           : current,
       );
-    }, Math.min(delay + 250, 2_147_483_647));
+    }, delay + 250);
     return () => window.clearTimeout(timer);
   }, [auth]);
 

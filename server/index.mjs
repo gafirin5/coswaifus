@@ -1,5 +1,5 @@
 /*
- * Umbra Archive backend.
+ * Coswaifus Archive backend.
  *
  * One Express process serves:
  *   - /api/*    JSON API (multipart uploads on POST /api/works/:id/photos)
@@ -14,6 +14,8 @@
  *   UMBRA_*              generate storage/admin-password.txt when neither is set
  *   UMBRA_MAX_FILE_MB    per-file upload limit (default 25)
  *   UMBRA_DIST_DIR       built SPA directory (default ./dist)
+ *   UMBRA_DATA_DRIVER   local (default) | supabase; supabase talks to a PostgREST endpoint via
+ *                        SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (or <UMBRA_STORAGE_DIR>/supabase.json)
  *   UMBRA_BACKUP_*       automatic snapshot scheduler (see server/backup-scheduler.mjs)
  *   UMBRA_STORAGE_DRIVER local (default) | r2 | s3; r2/s3 (or R2 or S3 creds,
  *                        or <storage>/r2.json) keeps originals + variants in an
@@ -26,7 +28,7 @@ import { promises as fs } from "node:fs";
 import { randomBytes, randomUUID, createHash } from "node:crypto";
 import { ZipArchive } from "archiver";
 import { createStorage, isMediaFilename, sniffImage } from "./storage.mjs";
-import { createObjectStore, loadObjectStoreConfig } from "./object-store.mjs";
+import { createObjectStore, loadObjectStoreConfig, loadOffsiteObjectStoreConfig, normalizePrefix } from "./object-store.mjs";
 import { VARIANT_TIERS } from "./images.mjs";
 import {
   BackupError,
@@ -34,8 +36,9 @@ import {
   collectBackupFiles,
   stageBackupArchive,
 } from "./backup.mjs";
-import { AUTO_BACKUP_FILE_RE, createBackupScheduler } from "./backup-scheduler.mjs";
+import { loadDataDriver, loadSupabaseConfig, createSupabaseStore, SupabaseConfigError } from "./supabase-store.mjs";
 import { createSeoRouter } from "./seo.mjs";
+import { AUTO_BACKUP_FILE_RE, createBackupScheduler, OFFSITE_PREFIX_DEFAULT } from "./backup-scheduler.mjs";
 import { CSRF_HEADER, SESSION_COOKIE, createAdminAuth } from "./auth.mjs";
 import {
   createMediaSecurityHeaders,
@@ -61,18 +64,42 @@ const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,79}$/;
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,99}$/;
 const PHOTO_ID_RE = /^[a-z0-9][a-z0-9-]{0,79}$/;
 const EXT_MIME = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif", avif: "image/avif" };
-
+let DATA_DRIVER = "local";
+let DATA_DRIVER_STORE = null;
+let diskStorage = null;
 let objectStore = null;
-let objectStoreConfig = null;
+
 try {
-  objectStoreConfig = loadObjectStoreConfig(process.env);
-  if (objectStoreConfig) objectStore = createObjectStore(objectStoreConfig);
+  DATA_DRIVER = loadDataDriver(process.env);
+  if (DATA_DRIVER === "supabase") {
+    const supabaseConfig = loadSupabaseConfig(process.env);
+    diskStorage = createStorage(STORAGE_DIR);
+    DATA_DRIVER_STORE = createSupabaseStore(supabaseConfig, diskStorage, DATA_DRIVER);
+  } else {
+    const objectStoreConfig = loadObjectStoreConfig(process.env);
+    if (objectStoreConfig) objectStore = createObjectStore(objectStoreConfig);
+  }
 } catch (err) {
-  console.error(`[umbra] object storage configuration error: ${err && err.message ? err.message : err}`);
+  console.error(`[coswaifus] data driver configuration error: ${err && err.message ? err.message : err}`);
   process.exit(1);
 }
 
-const storage = createStorage(STORAGE_DIR, { objectStore });
+let offsiteConfigForScheduler = null;
+let offsiteStore = null;
+
+try {
+  offsiteConfigForScheduler = loadOffsiteObjectStoreConfig(process.env);
+  if (offsiteConfigForScheduler) {
+    offsiteStore = createObjectStore(offsiteConfigForScheduler);
+  }
+} catch (err) {
+  console.error(`[coswaifus] offsite backup storage disabled: ${err && err.message ? err.message : err}`);
+}
+
+const storage = DATA_DRIVER_STORE ?? createStorage(STORAGE_DIR, { objectStore });
+await storage.init();
+await storage.load();
+console.log(`[coswaifus] data driver: ${DATA_DRIVER_STORE ? "supabase" : DATA_DRIVER}`);
 await storage.init();
 await storage.load();
 
@@ -82,7 +109,13 @@ const adminAuth = await createAdminAuth({ storageDir: STORAGE_DIR, env: process.
  * Automatic snapshots share this queue with uploads, deletes and restores so
  * a backup never reads half-written media or a catalog mid-swap.
  */
-const backupScheduler = createBackupScheduler({ storage, storageDir: STORAGE_DIR, root: ROOT });
+const backupScheduler = createBackupScheduler({
+  storage,
+  storageDir: STORAGE_DIR,
+  root: ROOT,
+  offsiteConfig: offsiteConfigForScheduler,
+  offsiteStore,
+});
 const runSerialized = backupScheduler.serialize;
 
 /* Surface a restore that was interrupted mid-swap on the previous boot. */
@@ -90,7 +123,7 @@ const runSerialized = backupScheduler.serialize;
   const recovery = storage.lastRecovery ? storage.lastRecovery() : { interrupted: false };
   if (recovery && recovery.interrupted) {
     console.warn(
-      `[umbra] restore was interrupted on a previous run (started ${recovery.startedAt || "unknown"}); ${
+      `[coswaifus] restore was interrupted on a previous run (started ${recovery.startedAt || "unknown"}); ${
         recovery.rolledBack ? "previous storage rolled back" : "no rollback needed"
       }`,
     );
@@ -103,11 +136,11 @@ void storage
   .then((summary) => {
     if (summary.processed > 0 || summary.failed > 0) {
       console.log(
-        `[umbra] variant backfill: processed=${summary.processed} variants=${summary.variants} failed=${summary.failed}`,
+        `[coswaifus] variant backfill: processed=${summary.processed} variants=${summary.variants} failed=${summary.failed}`,
       );
     }
   })
-  .catch((err) => console.warn(`[umbra] variant backfill failed: ${err && err.message ? err.message : err}`));
+  .catch((err) => console.warn(`[coswaifus] variant backfill failed: ${err && err.message ? err.message : err}`));
 
 /* ------------------------------------------------------------------ */
 /* Errors + helpers                                                   */
@@ -482,7 +515,7 @@ api.get("/health", (_req, res) => {
 });
 
 api.get("/config", (_req, res) => {
-  const driver = objectStore ? "object" : "local";
+  const driver = DATA_DRIVER_STORE ? "supabase" : objectStore ? "object" : DATA_DRIVER;
   const prefix = objectStore && objectStore.config.prefix ? `${objectStore.config.prefix}/` : "";
   let mediaBaseUrl = "/media";
   if (objectStore && objectStore.config.publicUrl) {
@@ -972,7 +1005,7 @@ api.get(
       return collectBackupFiles({
         state,
         storage,
-        onWarn: (message) => console.warn(`[umbra] ${message}`),
+        onWarn: (message) => console.warn(`[coswaifus] ${message}`),
       });
     });
     const { files, filename } = snapshot;
@@ -1005,7 +1038,7 @@ api.get(
       const archive = new ZipArchive({ zlib: { level: 6 } });
       archive.on("warning", (err) => {
         if (err && err.code === "ENOENT") {
-          console.warn(`[umbra] backup warning: ${err.message}`);
+          console.warn(`[coswaifus] backup warning: ${err.message}`);
         } else {
           finish(err);
         }
@@ -1038,7 +1071,34 @@ api.get(
       intervalHours: status.intervalHours,
       keep: status.keep,
       enabled: status.enabled,
+      offsite: backupScheduler.offsiteStatus(),
     });
+  }),
+);
+
+api.get(
+  "/backups/offsite/:file",
+  requireAdmin,
+  ah(async (req, res) => {
+    const file = req.params.file;
+    if (typeof file !== "string" || !AUTO_BACKUP_FILE_RE.test(file)) {
+      throw new ApiError(404, "backup_not_found", "Backup not found");
+    }
+    if (!offsiteConfigForScheduler || !offsiteStore) {
+      throw new ApiError(404, "backup_not_found", "Backup not found");
+    }
+    const fileKey = path.posix.join(
+      normalizePrefix(offsiteConfigForScheduler.prefix || OFFSITE_PREFIX_DEFAULT, "offsite backup") || "backups",
+      file,
+    );
+    const object = await offsiteStore.get(fileKey);
+    if (!object || !object.body) {
+      throw new ApiError(404, "backup_not_found", "Backup not found");
+    }
+    res.setHeader("Content-Type", "application/zip");
+    res.setHeader("Content-Disposition", `attachment; filename="${file}"`);
+    res.setHeader("Cache-Control", "no-store");
+    res.end(object.body);
   }),
 );
 
@@ -1219,7 +1279,7 @@ app.use((req, res, next) => {
     return res
       .status(503)
       .type("text/plain")
-      .send("Umbra Archive frontend is not built. Run `npm run build`, then start the server again.\n");
+      .send("Coswaifus Archive frontend is not built. Run `npm run build`, then start the server again.\n");
   }
   res.setHeader("Cache-Control", "no-cache");
   return res.sendFile(path.join(DIST_DIR, "index.html"));
@@ -1245,7 +1305,7 @@ app.use((err, req, res, next) => {
     status = 503;
     code = "storage_unavailable";
     message = "Media storage is temporarily unavailable";
-    console.error(`[umbra] object storage error: ${err.message}`);
+    console.error(`[coswaifus] object storage error: ${err.message}`);
   } else if (err && typeof err.status === "number" && typeof err.code === "string" && err.status >= 400 && err.status < 600) {
     status = err.status;
     code = err.code;
@@ -1282,7 +1342,7 @@ app.use((err, req, res, next) => {
     code = err.code && typeof err.code === "string" ? err.code.toLowerCase() : "bad_request";
     message = err.expose ? err.message : "Bad request";
   } else {
-    console.error("[umbra] unhandled error:", err);
+    console.error("[coswaifus] unhandled error:", err);
   }
 
   res.status(status).json({ error: { code, message, ...(err && err.extra ? err.extra : {}) } });
@@ -1290,17 +1350,17 @@ app.use((err, req, res, next) => {
 
 const server = app.listen(PORT, "0.0.0.0", () => {
   const mode = hasDist ? "API + SPA" : "API only (dist/ not built)";
-  console.log(`[umbra] ${mode} listening on http://0.0.0.0:${PORT}`);
-  console.log(`[umbra] storage: ${STORAGE_DIR}`);
+  console.log(`[coswaifus] ${mode} listening on http://0.0.0.0:${PORT}`);
+  console.log(`[coswaifus] storage: ${STORAGE_DIR}`);
   if (objectStore) {
     const { bucket, prefix, endpoint } = objectStore.config;
     console.log(
-      `[umbra] media storage: r2 bucket=${bucket} prefix=${prefix || "(none)"} endpoint=${endpoint} publicUrl=${objectStore.config.publicUrl ? "configured" : "proxy /media"}`,
+      `[coswaifus] media storage: r2 bucket=${bucket} prefix=${prefix || "(none)"} endpoint=${endpoint} publicUrl=${objectStore.config.publicUrl ? "configured" : "proxy /media"}`,
     );
   } else {
-    console.log("[umbra] media storage: local (media/)");
+    console.log("[coswaifus] media storage: local (media/)");
   }
-  console.log(`[umbra] admin auth: required (password source: ${adminAuth.passwordSource})`);
+  console.log(`[coswaifus] admin auth: required (password source: ${adminAuth.passwordSource})`);
   backupScheduler.start();
 });
 

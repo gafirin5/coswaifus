@@ -1,5 +1,5 @@
 /*
- * Automatic scheduled backups for Umbra Archive.
+ * Automatic scheduled backups for Coswaifus Archive.
  *
  * A snapshot is a ZIP built by the same builder as GET /api/backup
  * (catalog.json + referenced media/ originals and variants), written to
@@ -26,9 +26,13 @@ import {
   collectBackupFiles,
   writeBackupArchive,
 } from "./backup.mjs";
+import { createObjectStore, loadOffsiteObjectStoreConfig, normalizePrefix } from "./object-store.mjs";
 
 export const AUTO_BACKUP_FILE_RE = /^umbra-backup-\d{8}-\d{6}(?:-\d+)?\.zip$/;
 const BACKUP_TMP_RE = /^\.umbra-backup-.*\.tmp$/;
+
+export const OFFSITE_PREFIX_DEFAULT = "backups";
+export const OFFSITE_KEEP_DEFAULT = 7;
 
 const DEFAULT_INTERVAL_HOURS = 24;
 const DEFAULT_KEEP = 7;
@@ -106,6 +110,20 @@ export function resolveBackupConfig({ env = process.env, root, storageDir }) {
   return { enabled, dir, intervalHours, intervalSeconds, keep, onStart, dedupe, warnings };
 }
 
+export function resolveOffsiteBackupConfig({ env = process.env, keep = DEFAULT_KEEP } = {}) {
+  const enabled = parseBool(env.UMBRA_BACKUP_OFFSITE, false);
+  const prefix = normalizePrefix(env.UMBRA_BACKUP_OFFSITE_PREFIX || OFFSITE_PREFIX_DEFAULT, "UMBRA_BACKUP_OFFSITE_PREFIX");
+  let offsiteKeep = parseKeep(env.UMBRA_BACKUP_OFFSITE_KEEP);
+  if (offsiteKeep === null) offsiteKeep = keep ?? OFFSITE_KEEP_DEFAULT;
+  return {
+    enabled,
+    prefix,
+    keep: offsiteKeep,
+    config: loadOffsiteObjectStoreConfig(env),
+  };
+}
+
+/** Single promise chain so backups, uploads, deletes and restores never overlap. */
 export function createBackupScheduler({
   storage,
   storageDir,
@@ -113,6 +131,8 @@ export function createBackupScheduler({
   env = process.env,
   serialize = createSerialQueue(),
   log = console,
+  offsiteConfig = null,
+  offsiteStore = null,
 }) {
   const config = resolveBackupConfig({ env, root, storageDir });
   const logLine = (message) => log.log(`[umbra-backup] ${message}`);
@@ -124,6 +144,29 @@ export function createBackupScheduler({
   let lastFingerprint = null;
   let lastFile = null;
   let inFlight = Promise.resolve();
+
+  const offsiteExplicit = parseBool(env.UMBRA_BACKUP_OFFSITE, false);
+  const resolvedOffsite = offsiteExplicit
+    ? resolveOffsiteBackupConfig({ env, keep: config.keep })
+    : { enabled: false, prefix: OFFSITE_PREFIX_DEFAULT, keep: OFFSITE_KEEP_DEFAULT, config: null };
+  const offsiteEnabled = Boolean(resolvedOffsite.enabled);
+  const offsiteKeep = resolvedOffsite.keep;
+  const offsitePrefix = resolvedOffsite.prefix;
+  let offsiteStoreResolved = offsiteStore;
+  if (!offsiteConfig && resolvedOffsite.config) {
+    try {
+      offsiteStoreResolved = createObjectStore(resolvedOffsite.config);
+    } catch (err) {
+      logWarn(`offsite object store disabled: ${err && err.message ? err.message : err}`);
+    }
+  }
+  let offsiteState = {
+    enabled: offsiteEnabled,
+    prefix: offsitePrefix,
+    keep: offsiteKeep,
+    lastUpload: null,
+    remote: [],
+  };
 
   async function listBackups() {
     let entries;
@@ -208,6 +251,89 @@ export function createBackupScheduler({
     throw new Error("Could not find a free backup filename");
   }
 
+  function offsiteKey(file) {
+    return offsitePrefix ? `${offsitePrefix}/${file}` : file;
+  }
+
+  async function listOffsiteObjects() {
+    try {
+      return await offsiteStoreResolved.list();
+    } catch (err) {
+      logWarn(`remote backup listing failed: ${err && err.message ? err.message : err}`);
+      return [];
+    }
+  }
+
+  async function collectRemoteSnapshots() {
+    const objects = await listOffsiteObjects();
+    return objects
+      .filter((object) => AUTO_BACKUP_FILE_RE.test(object.key.split("/").pop()))
+      .sort((a, b) => Date.parse(b.lastModified || 0) - Date.parse(a.lastModified || 0))
+      .map((object) => ({
+        file: object.key.split("/").pop(),
+        bytes: object.size,
+        createdAt: object.lastModified || "",
+      }));
+  }
+
+  async function pruneOffsiteSnapshots() {
+    if (offsiteStoreResolved === null) return;
+    let kept;
+    try {
+      const all = await collectRemoteSnapshots();
+      kept = all.slice(0, offsiteKeep);
+      for (const stale of all.slice(offsiteKeep)) {
+        try {
+          await offsiteStoreResolved.delete(stale.file);
+        } catch (err) {
+          logWarn(`could not prune offsite backup ${stale.file}: ${err && err.message ? err.message : err}`);
+        }
+      }
+    } catch (err) {
+      logWarn(`could not prune offsite backups: ${err && err.message ? err.message : err}`);
+      return;
+    }
+    offsiteState.remote = kept;
+  }
+
+  /**
+   * Upload the freshly created snapshot ZIP to the offsite bucket. Failure never
+   * fails the local snapshot.
+   */
+  async function scheduleOffsiteUpload(file) {
+    if (!offsiteEnabled || !offsiteStoreResolved) return;
+    const outPath = path.join(config.dir, file);
+    let buffer;
+    try {
+      buffer = await fs.readFile(outPath);
+    } catch (err) {
+      offsiteState.lastUpload = {
+        file,
+        bytes: 0,
+        at: new Date().toISOString(),
+        ok: false,
+        error: err && err.message ? err.message : "snapshot file unavailable",
+      };
+      return;
+    }
+    const at = new Date().toISOString();
+    try {
+      const sha256Hex = createHash("sha256").update(buffer).digest("hex");
+      await offsiteStoreResolved.put(offsiteKey(file), buffer, {
+        contentType: "application/zip",
+        cacheControl: "no-store",
+        metadata: { sha256: sha256Hex },
+      });
+      offsiteState.lastUpload = { file, bytes: buffer.length, at, ok: true };
+      offsiteState.remote = await collectRemoteSnapshots();
+      await pruneOffsiteSnapshots();
+    } catch (err) {
+      const error = err && err.code ? `${err.code}` : err && err.message ? err.message : "upload failed";
+      offsiteState.lastUpload = { file, bytes: buffer.length, at, ok: false, error };
+      logWarn(`[umbra-backup] offsite upload failed for ${file}: ${error}`);
+    }
+  }
+
   /*
    * Create one snapshot. `reason` is only for logs; `force` bypasses the
    * unchanged-content skip. Runs inside the shared serial queue.
@@ -270,6 +396,8 @@ export function createBackupScheduler({
       lastFingerprint = fingerprint;
       lastFile = file;
       logLine(`created ${file} (${bytes} bytes, ${files.size} media files, ${reason})`);
+      await scheduleOffsiteUpload(file);
+      await pruneOffsiteSnapshots();
       await pruneBackups();
       return {
         skipped: false,
@@ -301,7 +429,6 @@ export function createBackupScheduler({
           scheduleNext();
         });
     }, Math.max(1000, Math.round(config.intervalSeconds * 1000)));
-    if (typeof timer.unref === "function") timer.unref();
   }
 
   function start() {
@@ -349,6 +476,16 @@ export function createBackupScheduler({
     };
   }
 
+  function offsiteStatus() {
+    return {
+      enabled: offsiteState.enabled,
+      prefix: offsiteState.prefix,
+      keep: offsiteState.keep,
+      lastUpload: offsiteState.lastUpload,
+      remote: offsiteState.remote.length ? offsiteState.remote : undefined,
+    };
+  }
+
   return {
     config,
     start,
@@ -356,6 +493,7 @@ export function createBackupScheduler({
     status,
     listBackups,
     createSnapshot,
+    offsiteStatus,
     serialize,
     inFlight: () => inFlight,
   };

@@ -1,5 +1,5 @@
 /*
- * Umbra Archive security helpers.
+ * Coswaifus Archive security helpers.
  *
  * - Security response headers (CSP, frame denial, Permissions-Policy, COOP,
  *   optional HSTS) for the app and for `/media` files.

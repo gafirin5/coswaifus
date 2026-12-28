@@ -1,13 +1,30 @@
-# Umbra Archive
+# Coswaifus Archive
 
-A standalone, dark, editorial index of fictional character works. Umbra is a
+A standalone, dark, editorial index of fictional character works. Coswaifus is a
 Vite + React SPA backed by a small Node/Express server that stores works,
 collections and uploaded photos on local disk. Every content list starts empty,
 so the app renders designed empty states until the owner adds real media.
 
 Everything here is original code and synthetic placeholders: no external images,
 no hotlinks, no scraped content, and no third-party branding. The brand name
-"Umbra Archive" is invented for this build.
+"Coswaifus Archive" is invented for this build.
+
+### Branding vs. legacy identifiers
+
+The product was renamed from "Umbra Archive" to "Coswaifus Archive". Only
+user-visible copy (UI text, titles, meta/OG tags, manifest, robots/sitemap,
+icons, docs) uses the new name. The following technical identifiers keep the
+old `umbra` spelling on purpose so existing deployments, browsers and backups
+keep working:
+
+- `UMBRA_*` environment variables (`UMBRA_ADMIN_PASSWORD`, `UMBRA_STORAGE_DIR`, ...)
+- `localStorage` keys `umbra:archive:*` and their events, the `umbra_admin`
+  session cookie and the `x-umbra-csrf` header
+- CSS class `.umbra`, `.u-*`, `us-`/`ut-` prefixes, `--u-*` tokens, and the
+  `UmbraMark` component/file names (`Archive*` files, routes, URLs)
+- Backup filenames `umbra-backup-*.zip` and the `[umbra-backup]` log prefix
+- R2/S3 bucket, key prefix (`umbra`), `umbra-media-test`, Supabase table/view
+  names, the JSON-LD script id `umbra-seo-jsonld`, and the repository folder name
 
 ## Stack
 
@@ -60,6 +77,11 @@ still serves the API and returns a plain 503 with a hint for page routes.
 | `UMBRA_ADMIN_TOKEN`  | unset       | Legacy fallback accepted as the admin password when `UMBRA_ADMIN_PASSWORD` is unset. Bearer / `x-admin-token` clients can send the active password (or legacy token). |
 | `UMBRA_MAX_FILE_MB`  | `25`        | Per-file upload limit in MB.                                         |
 | `UMBRA_MAX_BACKUP_MB`| `500`       | Max restore archive upload size in MB (also caps multipart body).    |
+| `UMBRA_BACKUP_OFFSITE` | unset | Opt-in: any value other than `0`/`false`/`no`/`off` enables uploading each snapshot ZIP to the offsite store (default OFF). |
+| `UMBRA_BACKUP_OFFSITE_PREFIX` | `backups/` | Object-store key prefix prepended to snapshot filenames. |
+| `UMBRA_BACKUP_OFFSITE_KEEP` | same as `UMBRA_BACKUP_KEEP` (`7`) | Number of most recent matching remote snapshots kept, independent from local retention. |
+| `UMBRA_BACKUP_OFFSITE_DRIVER` | unset | Optional r2/s3 namespace selector for the offsite destination; existing `R2_*`/`S3_*` may be reused automatically. |
+| `UMBRA_BACKUP_R2_CONFIG` | unset | Optional offsite JSON credentials file, gitignored as `<storage>/backup-r2.json`. |
 | `UMBRA_DIST_DIR`     | `./dist`    | Directory containing the built SPA.                                  |
 | `UMBRA_API_PORT`     | `8787`      | Vite dev proxy target port (read by `vite.config.ts` only).          |
 | `UMBRA_PUBLIC_URL`   | placeholder | Absolute public origin used for robots/sitemap/OG links. `Host`/`X-Forwarded-Host` headers are ignored. `PUBLIC_URL` is accepted as a legacy fallback. |
@@ -67,7 +89,8 @@ still serves the API and returns a plain 503 with a hint for page routes.
 | `UMBRA_HSTS`         | `1`         | Send `Strict-Transport-Security` on HTTPS requests. `0` disables. |
 | `UMBRA_MEDIA_ORIGINS`| unset      | Extra origins allowed in `img-src` (space/comma list), e.g. a CDN host. R2/S3 public URL + endpoint are added automatically when object storage is on. |
 | `UMBRA_OG_RATE_MAX`  | `60`        | Per-IP `/og/*` card requests per window. `UMBRA_OG_RATE_WINDOW_SECONDS` (default `60`) sets the window. |
-| `UMBRA_STORAGE_DRIVER`| unset     | `local` (default), `r2` or `s3`. When `r2`/`s3`, photo originals and `sm`/`md`/`lg` variants live in the object bucket and are served from `R2_PUBLIC_URL` / `S3_PUBLIC_URL`. Config comes from `R2_*`/`S3_*` env vars or `<storage>/r2.json` (`UMBRA_R2_CONFIG` overrides the path); env wins. See `docs/R2.md`. |
+| `UMBRA_STORAGE_DRIVER` | unset     | `local` (default), `r2` or `s3`. When `r2`/`s3`, photo originals and `sm`/`md`/`lg` variants live in the object bucket and are served from `R2_PUBLIC_URL` / `S3_PUBLIC_URL`. Config comes from `R2_*`/`S3_*` env vars or `<storage>/r2.json` (`UMBRA_R2_CONFIG` overrides the path); env wins. See `docs/R2.md`. |
+| `UMBRA_DATA_DRIVER` | unset     | `local` (default) or `supabase`. When `supabase`, the catalog metadata is served from a PostgREST endpoint via `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` (or `<storage>/supabase.json`) and the schema is in project `coswives` (ref `znqnfoemlowgrmwaomyi`). See `docs/SUPABASE.md`. |
 
 Admin auth is always required. Secrets are never hardcoded; set
 `UMBRA_ADMIN_PASSWORD` for production:
@@ -692,7 +715,7 @@ umbra-archive/
 ├── storage/
 │   └── .gitkeep                  # runtime catalog.json + media/ are gitignored
 ├── public/
-│   └── favicon.svg               # Umbra eclipse mark
+│   └── favicon.svg               # Coswaifus eclipse mark
 ├── src/
 │   ├── archive/
 │   │   ├── ArchiveLayout.tsx    # shell: header, drawer, footer, toasts
@@ -719,7 +742,7 @@ umbra-archive/
 │   ├── assets/fonts/            # Manrope (self-hosted)
 │   ├── App.tsx                  # root routes + legacy /archive redirect
 │   └── main.tsx
-├── index.html                   # title/meta: Umbra Archive
+├── index.html                   # title/meta: Coswaifus Archive
 ├── vite.config.ts               # dev proxy /api + /media -> 8787
 └── tsconfig.json
 ```

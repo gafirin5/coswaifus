@@ -1,5 +1,5 @@
 /*
- * Dynamic document head manager for Umbra Archive.
+ * Dynamic document head manager for Coswaifus Archive.
  *
  * Mounted once inside the Router (see src/App.tsx). On every location or
  * catalog change it derives a page title, description, robots directive,
@@ -22,7 +22,7 @@ import {
   type TaxonomyProfile,
 } from "./archiveTaxonomy";
 
-const SITE_NAME = "Umbra Archive";
+const SITE_NAME = "Coswaifus Archive";
 const JSONLD_ID = "umbra-seo-jsonld";
 
 interface HeadPlan {
@@ -37,7 +37,7 @@ interface HeadPlan {
 }
 
 const HOME_DESCRIPTION =
-  "Umbra Archive is a dark, editorial index of fictional character works by independent creators. Browse collections, cosplayers, characters and tags. 18+.";
+  "Coswaifus Archive is a dark, editorial index of fictional character works by independent creators. Browse collections, cosplayers, characters and tags. 18+.";
 
 function cleanPath(pathname: string): string {
   let path = pathname.replace(/\/+$/, "");
@@ -109,19 +109,19 @@ function profileDescription(profile: TaxonomyProfile): string {
   const name = profile.name;
   const blurb = profile.blurb.trim();
   const count = profile.works.length;
-  if (blurb) return truncate(`${name} (${kindLabel}) on Umbra Archive: ${blurb}`, 160);
+  if (blurb) return truncate(`${name} (${kindLabel}) on Coswaifus Archive: ${blurb}`, 160);
   const worksText = count > 0 ? `${count} fictional character work${count === 1 ? "" : "s"}` : "fictional character works";
   if (profile.kind === "cosplayer") {
     const collections = profile.collections.length
       ? ` and ${profile.collections.length} collection${profile.collections.length === 1 ? "" : "s"}`
       : "";
-    return truncate(`Works by cosplayer ${name}: ${worksText}${collections} indexed on Umbra Archive.`, 160);
+    return truncate(`Works by cosplayer ${name}: ${worksText}${collections} indexed on Coswaifus Archive.`, 160);
   }
   if (profile.kind === "character") {
-    return truncate(`Works filed under the character ${name}: ${worksText} indexed on Umbra Archive.`, 160);
+    return truncate(`Works filed under the character ${name}: ${worksText} indexed on Coswaifus Archive.`, 160);
   }
   const tags = tagLine(profile.tags.map((entry) => entry.label));
-  return truncate(`Works tagged ${name}: ${worksText} indexed on Umbra Archive${tags ? `, alongside ${tags}` : ""}.`, 160);
+  return truncate(`Works tagged ${name}: ${worksText} indexed on Coswaifus Archive${tags ? `, alongside ${tags}` : ""}.`, 160);
 }
 
 function galleryImages(works: ArchiveWork[], origin: string): string[] {
@@ -157,13 +157,13 @@ function buildPlan(catalog: ArchiveCatalog, path: string, origin: string): HeadP
 
   if (path === "/") {
     return {
-      title: "Umbra Archive — character work index",
+      title: "Coswaifus Archive — character work index",
       description: HOME_DESCRIPTION,
       robots: index,
       path: "/",
       ogType: "website",
       ogImage: fallbackImage,
-      ogImageAlt: "Umbra Archive — a dark, editorial index of fictional character works. 18+.",
+      ogImageAlt: "Coswaifus Archive — a dark, editorial index of fictional character works. 18+.",
       jsonLd: {
         "@context": "https://schema.org",
         "@type": "WebSite",
@@ -180,12 +180,12 @@ function buildPlan(catalog: ArchiveCatalog, path: string, origin: string): HeadP
     if (preview) {
       return {
         title: titleWithSite("Collection preview"),
-        description: "A preview layout for an upcoming Umbra Archive collection. Content appears here once published.",
+        description: "A preview layout for an upcoming Coswaifus Archive collection. Content appears here once published.",
         robots: noindex,
         path,
         ogType: "website",
         ogImage: fallbackImage,
-        ogImageAlt: "Umbra Archive collection preview. 18+.",
+        ogImageAlt: "Coswaifus Archive collection preview. 18+.",
         jsonLd: null,
       };
     }
@@ -203,7 +203,7 @@ function buildPlan(catalog: ArchiveCatalog, path: string, origin: string): HeadP
         path,
         ogType: "article",
         ogImage: `${origin}/og/collection/${encodeURIComponent(slug)}.png`,
-        ogImageAlt: `${work.title} by ${work.creator} — Umbra Archive. 18+.`,
+        ogImageAlt: `${work.title} by ${work.creator} — Coswaifus Archive. 18+.`,
         jsonLd: {
           "@context": "https://schema.org",
           "@type": "ImageGallery",
@@ -236,7 +236,7 @@ function buildPlan(catalog: ArchiveCatalog, path: string, origin: string): HeadP
         path,
         ogType: "article",
         ogImage: `${origin}/og/collection/${encodeURIComponent(slug)}.png`,
-        ogImageAlt: `${collection.title} by ${collection.creator} — Umbra Archive. 18+.`,
+        ogImageAlt: `${collection.title} by ${collection.creator} — Coswaifus Archive. 18+.`,
         jsonLd: {
           "@context": "https://schema.org",
           "@type": "ImageGallery",
@@ -250,12 +250,12 @@ function buildPlan(catalog: ArchiveCatalog, path: string, origin: string): HeadP
     }
     return {
       title: titleWithSite("Collection"),
-      description: "A fictional character work or collection on Umbra Archive, an editorial index of works by independent creators. 18+.",
+      description: "A fictional character work or collection on Coswaifus Archive, an editorial index of works by independent creators. 18+.",
       robots: noindex,
       path,
       ogType: "website",
       ogImage: fallbackImage,
-      ogImageAlt: "Umbra Archive collection. 18+.",
+      ogImageAlt: "Coswaifus Archive collection. 18+.",
       jsonLd: null,
     };
   }
@@ -280,7 +280,7 @@ function buildPlan(catalog: ArchiveCatalog, path: string, origin: string): HeadP
         path: `${taxonomyMatch[0].split("/").slice(0, 2).join("/")}/${resolvedSlug}`,
         ogType: "profile",
         ogImage: `${origin}/og/${ogKind}/${resolvedSlug}.png`,
-        ogImageAlt: `${kindLabel} ${profile.name} on Umbra Archive. 18+.`,
+        ogImageAlt: `${kindLabel} ${profile.name} on Coswaifus Archive. 18+.`,
         jsonLd: {
           "@context": "https://schema.org",
           "@type": "ImageGallery",
@@ -295,18 +295,18 @@ function buildPlan(catalog: ArchiveCatalog, path: string, origin: string): HeadP
     const kindLabel = kind === "cosplayer" ? "Cosplayer" : kind === "character" ? "Character" : "Tag";
     return {
       title: titleWithSite(kindLabel),
-      description: `${kindLabel} profile on Umbra Archive, an editorial index of fictional character works by independent creators. 18+.`,
+      description: `${kindLabel} profile on Coswaifus Archive, an editorial index of fictional character works by independent creators. 18+.`,
       robots: noindex,
       path,
       ogType: "website",
       ogImage: fallbackImage,
-      ogImageAlt: `Umbra Archive ${kindLabel.toLowerCase()} profile. 18+.`,
+      ogImageAlt: `Coswaifus Archive ${kindLabel.toLowerCase()} profile. 18+.`,
       jsonLd: null,
     };
   }
 
   if (path === "/cosplayers") {
-    const description = "Browse cosplayers and creators indexed on Umbra Archive, with their works, collections and character credits.";
+    const description = "Browse cosplayers and creators indexed on Coswaifus Archive, with their works, collections and character credits.";
     return {
       title: titleWithSite("Cosplayers"),
       description,
@@ -314,12 +314,12 @@ function buildPlan(catalog: ArchiveCatalog, path: string, origin: string): HeadP
       path,
       ogType: "website",
       ogImage: fallbackImage,
-      ogImageAlt: "Umbra Archive cosplayers directory. 18+.",
+      ogImageAlt: "Coswaifus Archive cosplayers directory. 18+.",
       jsonLd: jsonLdForPage("Cosplayers", description, canonical(path), "CollectionPage"),
     };
   }
   if (path === "/characters") {
-    const description = "Browse fictional characters indexed on Umbra Archive and the works, cosplayers and tags filed under each one.";
+    const description = "Browse fictional characters indexed on Coswaifus Archive and the works, cosplayers and tags filed under each one.";
     return {
       title: titleWithSite("Characters"),
       description,
@@ -327,12 +327,12 @@ function buildPlan(catalog: ArchiveCatalog, path: string, origin: string): HeadP
       path,
       ogType: "website",
       ogImage: fallbackImage,
-      ogImageAlt: "Umbra Archive characters directory. 18+.",
+      ogImageAlt: "Coswaifus Archive characters directory. 18+.",
       jsonLd: jsonLdForPage("Characters", description, canonical(path), "CollectionPage"),
     };
   }
   if (path === "/popular") {
-    const description = "The most viewed fictional character works, cosplayers, characters and tags on Umbra Archive.";
+    const description = "The most viewed fictional character works, cosplayers, characters and tags on Coswaifus Archive.";
     return {
       title: titleWithSite("Popular"),
       description,
@@ -340,36 +340,36 @@ function buildPlan(catalog: ArchiveCatalog, path: string, origin: string): HeadP
       path,
       ogType: "website",
       ogImage: fallbackImage,
-      ogImageAlt: "Umbra Archive popular works. 18+.",
+      ogImageAlt: "Coswaifus Archive popular works. 18+.",
       jsonLd: jsonLdForPage("Popular", description, canonical(path), "CollectionPage"),
     };
   }
   if (path === "/favorites") {
     return {
       title: titleWithSite("Favorites"),
-      description: "Your saved works and collections on Umbra Archive, stored locally in this browser.",
+      description: "Your saved works and collections on Coswaifus Archive, stored locally in this browser.",
       robots: noindex,
       path,
       ogType: "website",
       ogImage: fallbackImage,
-      ogImageAlt: "Umbra Archive favorites. 18+.",
+      ogImageAlt: "Coswaifus Archive favorites. 18+.",
       jsonLd: null,
     };
   }
   if (path === "/login") {
     return {
       title: titleWithSite("Sign in"),
-      description: "Sign in to your Umbra Archive account to keep favorites and collections in one place.",
+      description: "Sign in to your Coswaifus Archive account to keep favorites and collections in one place.",
       robots: noindex,
       path,
       ogType: "website",
       ogImage: fallbackImage,
-      ogImageAlt: "Umbra Archive sign in. 18+.",
+      ogImageAlt: "Coswaifus Archive sign in. 18+.",
       jsonLd: null,
     };
   }
   if (path === "/info") {
-    const description = "About Umbra Archive: a dark, editorial index of fictional character works, its collections, tiers and how the archive is organised.";
+    const description = "About Coswaifus Archive: a dark, editorial index of fictional character works, its collections, tiers and how the archive is organised.";
     return {
       title: titleWithSite("About"),
       description,
@@ -377,12 +377,12 @@ function buildPlan(catalog: ArchiveCatalog, path: string, origin: string): HeadP
       path,
       ogType: "website",
       ogImage: fallbackImage,
-      ogImageAlt: "About Umbra Archive. 18+.",
-      jsonLd: jsonLdForPage("About Umbra Archive", description, canonical(path)),
+      ogImageAlt: "About Coswaifus Archive. 18+.",
+      jsonLd: jsonLdForPage("About Coswaifus Archive", description, canonical(path)),
     };
   }
   if (path === "/tos") {
-    const description = "Terms of use, content guidelines and the 18+ notice for Umbra Archive.";
+    const description = "Terms of use, content guidelines and the 18+ notice for Coswaifus Archive.";
     return {
       title: titleWithSite("Terms of Use"),
       description,
@@ -390,12 +390,12 @@ function buildPlan(catalog: ArchiveCatalog, path: string, origin: string): HeadP
       path,
       ogType: "website",
       ogImage: fallbackImage,
-      ogImageAlt: "Umbra Archive terms of use. 18+.",
+      ogImageAlt: "Coswaifus Archive terms of use. 18+.",
       jsonLd: jsonLdForPage("Terms of Use", description, canonical(path)),
     };
   }
   if (path === "/contact") {
-    const description = "How to contact the Umbra Archive team about the index, a collection, or a takedown request.";
+    const description = "How to contact the Coswaifus Archive team about the index, a collection, or a takedown request.";
     return {
       title: titleWithSite("Contact"),
       description,
@@ -403,31 +403,31 @@ function buildPlan(catalog: ArchiveCatalog, path: string, origin: string): HeadP
       path,
       ogType: "website",
       ogImage: fallbackImage,
-      ogImageAlt: "Contact Umbra Archive. 18+.",
+      ogImageAlt: "Contact Coswaifus Archive. 18+.",
       jsonLd: jsonLdForPage("Contact", description, canonical(path)),
     };
   }
   if (path === "/studio") {
     return {
       title: titleWithSite("Studio"),
-      description: "Private workspace for managing Umbra Archive collections, works and uploads.",
+      description: "Private workspace for managing Coswaifus Archive collections, works and uploads.",
       robots: noindex,
       path,
       ogType: "website",
       ogImage: fallbackImage,
-      ogImageAlt: "Umbra Archive studio. 18+.",
+      ogImageAlt: "Coswaifus Archive studio. 18+.",
       jsonLd: null,
     };
   }
 
   return {
     title: titleWithSite("Page not found"),
-    description: "The page you requested is not part of Umbra Archive, an editorial index of fictional character works. 18+.",
+    description: "The page you requested is not part of Coswaifus Archive, an editorial index of fictional character works. 18+.",
     robots: noindex,
     path,
     ogType: "website",
     ogImage: fallbackImage,
-    ogImageAlt: "Umbra Archive. 18+.",
+    ogImageAlt: "Coswaifus Archive. 18+.",
     jsonLd: null,
   };
 }

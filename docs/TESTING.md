@@ -1,4 +1,4 @@
-# Testing the Umbra Archive API
+# Testing the Coswaifus Archive API
 
 The backend has an end-to-end test suite that starts the real server
 (`server/index.mjs`) against throwaway storage and drives it over HTTP. It
@@ -15,6 +15,8 @@ node --test scripts/test-api.mjs          # API tests only (assumes dist/ exists
 node --test scripts/test-audit-fixes.mjs  # security headers, trust proxy, OG, restore recovery
 node --test scripts/test-object-store.mjs # object-store driver unit tests (mock S3)
 node --test scripts/test-r2-mode.mjs      # end-to-end R2-mode tests (mock S3 + mock CDN)
+node --test scripts/test-backup-offsite.mjs # offsite backup uploads to the mock S3 server (temp port + storage)
+node --test scripts/test-supabase-mode.mjs # Supabase/PostgREST driver against a mock PostgREST server
 ```
 
 `test-audit-fixes.mjs` covers the hardening audit fixes: baseline security

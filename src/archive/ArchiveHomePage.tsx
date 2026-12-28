@@ -148,7 +148,7 @@ export default function ArchiveHomePage() {
             <p className="u-hero-sub">
               {works.length > 0
                 ? `A living index of ${works.length} character work${works.length === 1 ? "" : "s"} across ${catalog.collections.length} collection${catalog.collections.length === 1 ? "" : "s"}, arranged for slow browsing.`
-                : "Umbra is a placeholder archive: collections, tiers and creator pages, arranged for slow browsing. Nothing has been published yet."}
+                : "Coswaifus is a placeholder archive: collections, tiers and creator pages, arranged for slow browsing. Nothing has been published yet."}
             </p>
             <div className="u-hero-actions">
               <Link to="/collection/preview" className="u-btn u-btn-primary">

@@ -1,5 +1,5 @@
 /*
- * End-to-end API tests for Umbra Archive.
+ * End-to-end API tests for Coswaifus Archive.
  *
  * Each test group spawns its own server (server/index.mjs) on a free ephemeral
  * port with a throwaway UMBRA_STORAGE_DIR, so the real ./storage directory and
@@ -471,7 +471,7 @@ process.once("exit", () => {
 
 test("health, empty catalog, SPA fallback and unknown routes", async (t) => {
   const dist = await makeTempDir("umbra-test-dist-");
-  const indexHtml = "<!doctype html><title>Umbra Test Shell</title><div id=root></div>";
+  const indexHtml = "<!doctype html><title>Coswaifus Test Shell</title><div id=root></div>";
   await fs.mkdir(path.join(dist, "assets"), { recursive: true });
   await fs.writeFile(path.join(dist, "index.html"), indexHtml);
   await fs.writeFile(path.join(dist, "assets", "app-0123456789abcdef.js"), "console.log('asset');\n");

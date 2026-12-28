@@ -14,7 +14,7 @@ Studio at `/studio`.
 
 ## Product Purpose
 
-Umbra Archive is a dark, editorial gallery for character works: a collection
+Coswaifus Archive is a dark, editorial gallery for character works: a collection
 grid with tier filters, search, sorting and pagination, plus creator,
 character, tag, popular and collection pages. Content comes from a small
 Express backend with a local catalog, image variants and backups.
@@ -57,7 +57,7 @@ publishing uses an `HttpOnly` session cookie plus a CSRF token.
 
 ## Brand Commitments
 
-Placeholder brand name "Umbra Archive", invented for this shell. Voice is quiet, editorial, and neutral. The 18+ notice appears in the footer and on collection metadata.
+Placeholder brand name "Coswaifus Archive" (the UI wordmark reads COSWAIFUS, the standalone name is Coswaifus), invented for this shell. Voice is quiet, editorial, and neutral. The 18+ notice appears in the footer and on collection metadata.
 
 ## Evidence on Hand
 

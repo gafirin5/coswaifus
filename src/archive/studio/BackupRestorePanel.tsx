@@ -168,7 +168,7 @@ export default function BackupRestorePanel({
     if (!isZip) {
       setSelectedFile(null);
       setFileError(
-        "That file is not a valid ZIP archive. Choose an umbra backup .zip.",
+        "That file is not a valid ZIP archive. Choose an archive backup .zip.",
       );
       input.value = "";
       return;
@@ -411,7 +411,12 @@ export default function BackupRestorePanel({
                   className="us-progress us-progress-wide"
                   value={progress}
                   max={100}
-                  aria-label="Restore progress"
+                  role="progressbar"
+                  aria-label={`Restore progress, ${progress}%`}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={progress}
+                  aria-valuetext={`${progress}%`}
                 />
               </div>
             ) : null}

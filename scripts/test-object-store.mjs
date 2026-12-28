@@ -192,7 +192,7 @@ test("object store basic put/get/exists/delete lifecycle", async () => {
   const mock = await startMockS3();
   try {
     const store = createObjectStore(baseConfig({ endpoint: mock.endpoint }));
-    const body = Buffer.from("hello umbra archive");
+    const body = Buffer.from("hello coswaifus archive");
     const put = await store.put("media/a.jpg", body, { contentType: "image/jpeg", cacheControl: "public, max-age=31536000, immutable", metadata: { tier: "sm", origin: "upload" } });
     assert.equal(put.key, "media/a.jpg");
     assert.equal(put.size, body.byteLength);
@@ -201,7 +201,7 @@ test("object store basic put/get/exists/delete lifecycle", async () => {
     assert.equal(await store.exists("media/missing.jpg"), false);
     const got = await store.get("media/a.jpg");
     assert.ok(Buffer.isBuffer(got.body));
-    assert.equal(got.body.toString("utf8"), "hello umbra archive");
+    assert.equal(got.body.toString("utf8"), "hello coswaifus archive");
     assert.equal(got.contentType, "image/jpeg");
     assert.equal(got.contentLength, body.byteLength);
     assert.equal(got.etag, put.etag);

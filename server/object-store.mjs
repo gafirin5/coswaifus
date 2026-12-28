@@ -1,5 +1,5 @@
 /**
- * Umbra Archive — R2 / S3 compatible object store driver.
+ * Coswaifus Archive — R2 / S3 compatible object store driver.
  *
  * Zero new dependencies: only Node built-ins (fetch, node:crypto, node:fs, node:path).
  * Uses manual AWS SigV4 signing (path-style requests) so it works with
@@ -11,6 +11,29 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+
+export const R2_ORDER = ["R2_ACCOUNT_ID", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_ENDPOINT", "R2_PUBLIC_URL", "R2_PREFIX", "R2_REGION"];
+export const S3_ORDER = ["S3_ACCOUNT_ID", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY", "S3_ENDPOINT", "S3_PUBLIC_URL", "S3_PREFIX", "S3_REGION"];
+export const OFFSITE_R2_ORDER = [
+  "R2_BACKUP_ACCOUNT_ID", "R2_BACKUP_BUCKET", "R2_BACKUP_ACCESS_KEY_ID",
+  "R2_BACKUP_SECRET_ACCESS_KEY", "R2_BACKUP_ENDPOINT", "R2_BACKUP_PUBLIC_URL",
+  "R2_BACKUP_PREFIX", "R2_BACKUP_REGION",
+];
+export const OFFSITE_S3_ORDER = [
+  "S3_BACKUP_ACCOUNT_ID", "S3_BACKUP_BUCKET", "S3_BACKUP_ACCESS_KEY_ID",
+  "S3_BACKUP_SECRET_ACCESS_KEY", "S3_BACKUP_ENDPOINT", "S3_BACKUP_PUBLIC_URL",
+  "S3_BACKUP_PREFIX", "S3_BACKUP_REGION",
+];
+export const OFFSITE_FIELDS = {
+  accountId: "ACCOUNT_ID",
+  bucket: "BUCKET",
+  accessKeyId: "ACCESS_KEY_ID",
+  secretAccessKey: "SECRET_ACCESS_KEY",
+  endpoint: "ENDPOINT",
+  publicUrl: "PUBLIC_URL",
+  prefix: "PREFIX",
+  region: "REGION",
+};
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const EMPTY_SHA256 = crypto.createHash("sha256").update("").digest("hex");
@@ -33,12 +56,12 @@ function firstEnv(env, names) {
   return "";
 }
 
-function normalizePrefix(prefix, source) {
+export function normalizePrefix(prefix, source) {
   if (prefix === undefined || prefix === null || prefix === "") return "";
   if (typeof prefix !== "string") throw new ObjectStoreError(`Invalid storage prefix from ${source}`);
   const trimmed = prefix.replace(/^\/+|\/+$/g, "");
   if (!trimmed) return "";
-  validateKey(trimmed, "storage prefix");
+  validateKey(trimmed, source);
   return trimmed;
 }
 
@@ -82,9 +105,7 @@ export function loadObjectStoreConfig(env = process.env) {
     : path.resolve(String(env.UMBRA_STORAGE_DIR || "./storage"), "r2.json");
   const file = readConfigFile(configPath);
 
-  const r2Order = ["R2_ACCOUNT_ID", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_ENDPOINT", "R2_PUBLIC_URL", "R2_PREFIX", "R2_REGION"];
-  const s3Order = ["S3_ACCOUNT_ID", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY", "S3_ENDPOINT", "S3_PUBLIC_URL", "S3_PREFIX", "S3_REGION"];
-  const order = driver === "s3" ? [s3Order, r2Order] : [r2Order, s3Order];
+  const order = driver === "s3" ? [S3_ORDER, R2_ORDER] : [R2_ORDER, S3_ORDER];
   const fields = {
     accountId: "ACCOUNT_ID",
     bucket: "BUCKET",
@@ -206,6 +227,68 @@ async function toBuffer(body) {
     return Buffer.concat(chunks);
   }
   throw new ObjectStoreError("Unsupported body type: expected Buffer, Uint8Array, string, Blob or async iterable");
+}
+
+/**
+ * Load object store config dedicated for the offsite backup destination,
+ * independent from the media driver configured with UMBRA_STORAGE_DRIVER.
+ *
+ * Resolution order:
+ *  1. UMBRA_BACKUP_OFFSITE_DRIVER selects the r2/s3 credential namespace
+ *     (R2_BACKUP_* or S3_BACKUP_* env vars, plus the matching <storage>/backup-r2.json file).
+ *  2. Otherwise R2/S3 env vars are scanned in [R2_ORDER, S3_ORDER] order (same
+ *     semantics as loadObjectStoreConfig) so backups can share existing R2/S3 creds.
+ *  3. Config file is UMBRA_BACKUP_R2_CONFIG, else <UMBRA_STORAGE_DIR>/backup-r2.json.
+ * Returns null when no driver, no credentials and no config file (no crash).
+ * Never includes secrets in thrown errors.
+ */
+export function loadOffsiteObjectStoreConfig(env = process.env) {
+  const driver = String(env.UMBRA_BACKUP_OFFSITE_DRIVER || "").trim().toLowerCase();
+  if (driver && driver !== "r2" && driver !== "s3") {
+    throw new ObjectStoreError(
+      `Unsupported UMBRA_BACKUP_OFFSITE_DRIVER "${driver}" (expected r2, s3 or local)`,
+    );
+  }
+
+  const isS3 = driver === "s3";
+  const order = isS3 ? OFFSITE_S3_ORDER : OFFSITE_R2_ORDER;
+  const configPath = env.UMBRA_BACKUP_R2_CONFIG
+    ? path.resolve(String(env.UMBRA_BACKUP_R2_CONFIG))
+    : path.resolve(String(env.UMBRA_STORAGE_DIR || "./storage"), "backup-r2.json");
+  const file = readConfigFile(configPath);
+
+  const fromEnv = (field) => {
+    const suffix = OFFSITE_FIELDS[field];
+    return firstEnv(env, order.filter((name) => name.endsWith(`_${suffix}`)));
+  };
+
+  const envCreds = Boolean(fromEnv("accessKeyId") && fromEnv("secretAccessKey"));
+  const fileCreds = Boolean(file && (pick(file, "accessKeyId") || pick(file, "secretAccessKey")));
+  const enabled = driver === "r2" || driver === "s3" || envCreds || fileCreds;
+  if (!enabled) return null;
+
+  const cfg = {
+    accountId: fromEnv("accountId") || pick(file || {}, "accountId"),
+    bucket: fromEnv("bucket") || pick(file || {}, "bucket"),
+    accessKeyId: fromEnv("accessKeyId") || pick(file || {}, "accessKeyId"),
+    secretAccessKey: fromEnv("secretAccessKey") || pick(file || {}, "secretAccessKey"),
+    endpoint: fromEnv("endpoint") || pick(file || {}, "endpoint"),
+    publicUrl: fromEnv("publicUrl") || pick(file || {}, "publicUrl"),
+    prefix: normalizePrefix(fromEnv("prefix") || pick(file || {}, "prefix"), "backup config"),
+    region: fromEnv("region") || pick(file || {}, "region") || "auto",
+  };
+  if (!cfg.bucket) throw new ObjectStoreError("Offsite object store is enabled but bucket is not configured");
+  if (!cfg.accessKeyId || !cfg.secretAccessKey) {
+    throw new ObjectStoreError("Offsite object store is enabled but credentials are incomplete");
+  }
+  if (!cfg.endpoint) {
+    if (!cfg.accountId) {
+      throw new ObjectStoreError("Offsite object store is enabled but no endpoint or accountId is configured");
+    }
+    cfg.endpoint = `https://${cfg.accountId}.r2.cloudflarestorage.com`;
+  }
+  cfg.endpoint = cfg.endpoint.replace(/\/+$/, "");
+  return cfg;
 }
 
 /**

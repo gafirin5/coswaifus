@@ -1,6 +1,6 @@
 # SEO, sharing and PWA assets
 
-Umbra Archive has a **dynamic SEO layer** (live sitemap, robots, generated Open
+Coswaifus Archive has a **dynamic SEO layer** (live sitemap, robots, generated Open
 Graph cards and a per-route document head) on top of the static assets from the
 first iteration. This document covers both: what ships, how the dynamic parts
 work, and how to configure them. It complements `docs/BACKUP.md` (storage) and
@@ -44,8 +44,8 @@ Sitemap details:
 
 Open Graph card details:
 
-- Umbra neo-brutalist style: `#1a1b1e` ground, `#fe90e8` accent, white 2px
-  border with an offset accent plate, `UMBRA ARCHIVE` wordmark, eyebrow label,
+- Coswaifus neo-brutalist style: `#1a1b1e` ground, `#fe90e8` accent, white 2px
+  border with an offset accent plate, `COSWAIFUS ARCHIVE` wordmark, eyebrow label,
   wrapped title, creator / tier / meta lines, footer line and a small `18+` note.
 - If the work/collection/creator/character/tag has a cover photo
   (`lg` → `md` → `sm` → original, resolved through `storage.resolveMedia`, so
@@ -75,7 +75,7 @@ crawler-facing absolute URLs):
 
 1. `UMBRA_PUBLIC_URL` (or the legacy `PUBLIC_URL`) when it is a valid
    `http(s)://host[:port]` origin (trailing slashes are stripped) — set this in
-   production, e.g. `UMBRA_PUBLIC_URL=https://umbra.example.com`.
+   production, e.g. `UMBRA_PUBLIC_URL=https://coswaifus.example.com`.
 2. Otherwise the placeholder tunnel origin
    (`https://5173-agrfd4r2h3vu7sblwthpo6miky.instabox.tech`).
 
@@ -105,8 +105,8 @@ navigation.
 Per route it manages, reusing exactly **one** managed tag per name/property
 (duplicates are removed):
 
-- `<title>` — `"Title · Umbra Archive"`, home is
-  `"Umbra Archive — character work index"`. Covers `/` & `/archive`,
+- `<title>` — `"Title · Coswaifus Archive"`, home is
+  `"Coswaifus Archive — character work index"`. Covers `/` & `/archive`,
   `/collection/:slug` (work id or collection slug; `preview` → noindex
   placeholder), `/cosplayers`, `/characters`, `/popular`, `/cosplayers/:slug`,
   `/characters/:slug`, `/tags/:slug`, `/favorites`, `/login`, `/info`, `/tos`,
@@ -187,7 +187,7 @@ catalogs and tests are unaffected.
 | File | Purpose |
 | --- | --- |
 | `index.html` | Title, description, `robots`, Open Graph, Twitter `summary_large_image`, canonical-ish `og:url`, theme colour, icon / apple-touch-icon / manifest links. |
-| `public/site.webmanifest` | Installable PWA manifest: name `Umbra Archive`, short name `Umbra`, standalone, `#1a1b1e` background/theme, 192 + 512 icons as both `any` and `maskable`. |
+| `public/site.webmanifest` | Installable PWA manifest: name `Coswaifus Archive`, short name `Coswaifus`, standalone, `#1a1b1e` background/theme, 192 + 512 icons as both `any` and `maskable`. |
 | `public/icons/icon-192.png` | 192×192 PNG app icon (favicon mark, dark plate, pink eclipse, white chrome border). |
 | `public/icons/icon-512.png` | 512×512 PNG app icon. |
 | `public/og-cover.png` | 1200×630 social card: wordmark, tagline, 18+ note. Under 1 MB. |
@@ -230,7 +230,7 @@ It is hard-coded in exactly these places (static files cannot read env vars):
 2. `public/robots.txt` — the `Sitemap:` line.
 3. `public/sitemap.xml` — every `<loc>`.
 
-When deploying to your own origin (for example `https://umbra.example.com`), run a
+When deploying to your own origin (for example `https://coswaifus.example.com`), run a
 search-and-replace of the placeholder across those three files, rebuild
 (`npm run build`) and redeploy. Keep the new base identical in all three; do not
 add a trailing slash to the replacement because the existing URLs already carry
@@ -287,7 +287,7 @@ it touches `server/index.mjs`, which is outside this change.
 4. **Keep metadata neutral.** Titles/descriptions avoid explicit wording so
    previews are not filtered by social platforms; the 18+ badge on the card and
    a short notice are enough.
-5. **Watch asset weight.** `og-cover.png` is ~21 KB; keep it under 1 MB and
+5. **Watch asset weight.** `og-cover.png` is ~63 KB; keep it under 1 MB and
    regenerate from the SVG if you change branding. Social platforms cache the
    image aggressively — bump the filename (for example `og-cover-v2.png`) if you
    need to force a refresh.

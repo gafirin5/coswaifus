@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Umbra Archive - 18+ age gate (src/archive/AgeGate.tsx)
+   Coswaifus Archive - 18+ age gate (src/archive/AgeGate.tsx)
    Scoped entirely under .ag- so it never touches the archive design system.
    Visual language mirrors the shell: near-black ground, 2px white chrome,
    hard offset shadows, Manrope heavy weights.
@@ -8,10 +8,11 @@
 .ag-root {
   position: fixed;
   inset: 0;
-  z-index: 1000;
+  z-index: var(--u-z-agegate, 1000);
   display: grid;
   place-items: center;
-  padding: 24px;
+  padding: calc(24px + env(safe-area-inset-top, 0px)) calc(24px + env(safe-area-inset-right, 0px))
+    calc(24px + env(safe-area-inset-bottom, 0px)) calc(24px + env(safe-area-inset-left, 0px));
   overflow: hidden;
 }
 
@@ -24,8 +25,10 @@
 .ag-dialog {
   position: relative;
   width: min(560px, 100%);
-  max-height: calc(100dvh - 48px);
+  max-height: calc(100vh - 48px);
+  max-height: calc(100dvh - 48px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
+  overscroll-behavior: contain;
   color: #ffffff;
   background: #25262b;
   border: 2px solid #ffffff;
@@ -158,6 +161,9 @@
 }
 
 .ag-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   color: #ffb8f0;
   font-weight: 700;
   text-decoration: underline;
@@ -205,10 +211,12 @@
 
 @media (max-width: 420px) {
   .ag-root {
-    padding: 12px;
+    padding: calc(12px + env(safe-area-inset-top, 0px)) calc(12px + env(safe-area-inset-right, 0px))
+      calc(12px + env(safe-area-inset-bottom, 0px)) calc(12px + env(safe-area-inset-left, 0px));
   }
   .ag-dialog {
-    max-height: calc(100dvh - 24px);
+    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
     box-shadow: 6px 6px 0 #0b0b0d;
   }
   .ag-actions {

@@ -94,7 +94,7 @@ export function ArchiveInfoPage() {
     <InfoShell
       breadcrumb="About"
       title="An archive treated like a printed index"
-      lede="Umbra is a dark, editorial gallery shell for fictional character works. It is a UI prototype: the structure is real, the content is intentionally empty."
+      lede="Coswaifus is a dark, editorial gallery shell for fictional character works. It is a UI prototype: the structure is real, the content is intentionally empty."
       aside={
         <div className="u-dir-card">
           <span className="u-dir-card-label">Status</span>
@@ -196,7 +196,7 @@ export function ArchiveInfoPage() {
 const TOS_SECTIONS = [
   {
     title: "Adults only",
-    body: "Umbra is an 18+ archive for fictional character works. By continuing you confirm you are of legal adult age where you live.",
+    body: "Coswaifus is an 18+ archive for fictional character works. By continuing you confirm you are of legal adult age where you live.",
   },
   {
     title: "Fictional content",
@@ -284,7 +284,7 @@ export function ArchiveContactPage() {
     <InfoShell
       breadcrumb="Contact"
       title="Contact the archive"
-      lede="Send a note to the team behind Umbra. This form is a placeholder: submissions stay in your browser and nothing is transmitted."
+      lede="Send a note to the team behind Coswaifus. This form is a placeholder: submissions stay in your browser and nothing is transmitted."
       aside={
         <div className="u-dir-card">
           <span className="u-dir-card-label">Response time</span>
@@ -351,7 +351,7 @@ export function ArchiveContactPage() {
               </span>
               <h2>By email</h2>
             </div>
-            <p>hello@umbra.example (placeholder address, not monitored)</p>
+            <p>hello@coswaifus.example (placeholder address, not monitored)</p>
           </div>
           <div className="u-contact-card">
             <div className="u-contact-head">

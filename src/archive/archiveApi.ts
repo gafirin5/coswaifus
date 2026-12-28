@@ -1,5 +1,5 @@
 /*
- * Typed client for the Umbra Archive backend API.
+ * Typed client for the Coswaifus Archive backend API.
  *
  * Base path is `/api` (same origin in production; Vite proxies it to the dev
  * server in development). All mutations notify the local catalog store so

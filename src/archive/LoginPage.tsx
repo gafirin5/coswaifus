@@ -166,7 +166,7 @@ export default function LoginPage() {
         <section className="ud-auth-aside" aria-labelledby="ud-login-title">
           <div className="u-brand u-login-brand">
             <UmbraMark className="u-brand-mark" />
-            <span className="u-brand-word">Umbra</span>
+            <span className="u-brand-word">COSWAIFUS</span>
             <span className="u-brand-sub">Archive</span>
           </div>
           <h1 id="ud-login-title">

@@ -1,5 +1,5 @@
 /*
- * Umbra Archive taxonomy derivations.
+ * Coswaifus Archive taxonomy derivations.
  *
  * The archive has no dedicated creator/character/tag records of its own, so the
  * three detail routes (`/cosplayers/:slug`, `/characters/:slug`, `/tags/:slug`)

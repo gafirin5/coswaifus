@@ -11,10 +11,10 @@
   <text x="96" y="139" font-family="ManropeEmbed, Manrope, sans-serif" font-weight="800" font-size="21" letter-spacing="3.5" fill="#fe90e8">CURATED CHARACTER WORK INDEX</text>
 
   <!-- wordmark -->
-  <text x="72" y="322" font-family="ManropeEmbed, Manrope, sans-serif" font-weight="800" font-size="140" letter-spacing="-4" fill="#fe90e8">UMBRA</text>
-  <text x="64" y="314" font-family="ManropeEmbed, Manrope, sans-serif" font-weight="800" font-size="140" letter-spacing="-4" fill="#ffffff">UMBRA</text>
-  <text x="72" y="458" font-family="ManropeEmbed, Manrope, sans-serif" font-weight="800" font-size="140" letter-spacing="-4" fill="#fe90e8">ARCHIVE</text>
-  <text x="64" y="450" font-family="ManropeEmbed, Manrope, sans-serif" font-weight="800" font-size="140" letter-spacing="-4" fill="#ffffff">ARCHIVE</text>
+  <text x="72" y="318" font-family="ManropeEmbed, Manrope, sans-serif" font-weight="800" font-size="110" letter-spacing="-4" fill="#fe90e8">COSWAIFUS</text>
+  <text x="64" y="310" font-family="ManropeEmbed, Manrope, sans-serif" font-weight="800" font-size="110" letter-spacing="-4" fill="#ffffff">COSWAIFUS</text>
+  <text x="72" y="456" font-family="ManropeEmbed, Manrope, sans-serif" font-weight="800" font-size="140" letter-spacing="-4" fill="#fe90e8">ARCHIVE</text>
+  <text x="64" y="448" font-family="ManropeEmbed, Manrope, sans-serif" font-weight="800" font-size="140" letter-spacing="-4" fill="#ffffff">ARCHIVE</text>
 
   <!-- divider + tagline -->
   <line x1="64" y1="488" x2="700" y2="488" stroke="#ffffff" stroke-opacity="0.16" stroke-width="2"/>
@@ -38,7 +38,7 @@
   <circle cx="974" cy="320" r="112" fill="none" stroke="#ffffff" stroke-opacity="0.10" stroke-width="2"/>
   <circle cx="974" cy="320" r="82" fill="none" stroke="#fe90e8" stroke-width="5"/>
   <path d="M974 238a82 82 0 0 1 0 164Z" fill="#fe90e8"/>
-  <text x="974" y="486" text-anchor="middle" font-family="ManropeEmbed, Manrope, sans-serif" font-weight="800" font-size="16" letter-spacing="4" fill="#949dad">UMBRA ARCHIVE</text>
+  <text x="974" y="486" text-anchor="middle" font-family="ManropeEmbed, Manrope, sans-serif" font-weight="800" font-size="16" letter-spacing="4" fill="#949dad">COSWAIFUS ARCHIVE</text>
 
   <!-- footer micro -->
   <line x1="64" y1="618" x2="1136" y2="618" stroke="#ffffff" stroke-opacity="0.16" stroke-width="2" transform="translate(0 -2)"/>

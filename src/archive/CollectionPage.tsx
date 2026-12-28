@@ -1221,6 +1221,7 @@ function PlateLightbox({
   const closeRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
+  const touchRef = useRef<{ x: number; y: number; t: number } | null>(null);
 
   useEffect(() => {
     /* Remember what opened the dialog so focus can return to it on close. */
@@ -1276,6 +1277,29 @@ function PlateLightbox({
 
   const onlyOne = plates.length <= 1;
 
+  /* Horizontal swipe on the stage moves between plates. A swipe must travel
+     further horizontally than vertically and pass a 44px threshold, so a tap
+     or a vertical drag never closes the dialog or skips a plate. */
+  function handleTouchStart(event: React.TouchEvent<HTMLDivElement>) {
+    const touch = event.touches[0];
+    if (!touch) return;
+    touchRef.current = { x: touch.clientX, y: touch.clientY, t: Date.now() };
+  }
+
+  function handleTouchEnd(event: React.TouchEvent<HTMLDivElement>) {
+    const start = touchRef.current;
+    touchRef.current = null;
+    if (!start || onlyOne) return;
+    const touch = event.changedTouches[0];
+    if (!touch) return;
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dx) < 44 || Math.abs(dx) <= Math.abs(dy) * 1.2) return;
+    if (Date.now() - start.t > 900) return;
+    if (dx < 0) onNext();
+    else onPrev();
+  }
+
   return (
     <div className="ud-lightbox" onClick={onClose}>
       <div
@@ -1300,7 +1324,11 @@ function PlateLightbox({
             <CloseIcon />
           </button>
         </div>
-        <div className="ud-lightbox-stage">
+        <div
+          className="ud-lightbox-stage"
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
+        >
           <button
             type="button"
             className="ud-lightbox-btn ud-lightbox-prev"

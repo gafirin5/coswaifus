@@ -2,7 +2,7 @@
 
 ## Surface
 
-Umbra Archive, a standalone gallery shell served at the site root (`/`). Mode:
+Coswaifus Archive, a standalone gallery shell served at the site root (`/`). Mode:
 **Experience** (the visitor is inside the work; chrome recedes). Dark theme is
 mandated by the brief.
 

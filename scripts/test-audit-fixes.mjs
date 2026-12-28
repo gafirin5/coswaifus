@@ -174,7 +174,7 @@ process.once("exit", () => {
 
 test("security headers on app routes and media", async (t) => {
   const dist = await makeTempDir("umbra-audit-dist-");
-  await fs.writeFile(path.join(dist, "index.html"), "<!doctype html><title>Umbra Audit</title><div id=root></div>");
+  await fs.writeFile(path.join(dist, "index.html"), "<!doctype html><title>Coswaifus Audit</title><div id=root></div>");
   const server = await startServer({ env: { UMBRA_DIST_DIR: dist } });
   try {
     const home = await api(server, "GET", "/");

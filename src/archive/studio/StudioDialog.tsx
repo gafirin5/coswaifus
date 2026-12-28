@@ -18,6 +18,7 @@ export function useModalFocus(
     const opener = document.activeElement as HTMLElement | null;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    document.documentElement.classList.add("us-modal-open");
     const timer = window.setTimeout(() => {
       const target =
         initialFocusRef?.current ??
@@ -59,6 +60,7 @@ export function useModalFocus(
     return () => {
       window.clearTimeout(timer);
       document.body.style.overflow = previousOverflow;
+      document.documentElement.classList.remove("us-modal-open");
       document.removeEventListener("keydown", handleKey);
       if (opener && document.contains(opener)) opener.focus();
     };

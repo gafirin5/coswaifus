@@ -1,5 +1,5 @@
 /*
- * Umbra Archive local store.
+ * Coswaifus Archive local store.
  *
  * A tiny SSR-safe, localStorage-backed store built for React
  * `useSyncExternalStore`. It holds the three pieces of state the archive shell

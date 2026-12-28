@@ -1,9 +1,9 @@
 {
-  "name": "umbra-archive",
+  "name": "coswaifus",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Umbra Archive - a standalone dark, editorial index of fictional character works with local photo storage.",
+  "description": "Coswaifus Archive - a standalone dark, editorial index of fictional character works with local photo storage.",
   "scripts": {
     "dev": "vite",
     "server": "node server/index.mjs",

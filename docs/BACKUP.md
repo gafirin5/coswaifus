@@ -1,6 +1,6 @@
 # Automatic backups and retention
 
-Umbra Archive writes its own ZIP snapshots of the catalog and media on a
+Coswaifus Archive writes its own ZIP snapshots of the catalog and media on a
 schedule. They use the same archive format as `GET /api/backup` and can be
 restored with `POST /api/restore` (or the Studio restore upload).
 
@@ -70,6 +70,11 @@ Logs are concise single lines prefixed with `[umbra-backup]`, e.g.
 | `UMBRA_BACKUP_KEEP` | `7` | Number of most recent auto snapshots kept. |
 | `UMBRA_BACKUP_ON_START` | `1` | `0` skips the snapshot taken at server start. |
 | `UMBRA_BACKUP_DEDUPE` | `1` | `0` disables the "skip unchanged" optimization. |
+| `UMBRA_BACKUP_OFFSITE` | unset | Opt-in: any value other than `0`/`false`/`no`/`off` enables uploading each snapshot ZIP to the offsite store (default OFF). |
+| `UMBRA_BACKUP_OFFSITE_PREFIX` | `backups/` | Object-store key prefix prepended to snapshot filenames. |
+| `UMBRA_BACKUP_OFFSITE_KEEP` | `UMBRA_BACKUP_KEEP` (default `7`) | Number of most recent matching remote snapshots kept, independent from local retention. |
+| `UMBRA_BACKUP_OFFSITE_DRIVER` | unset | Optional r2/s3 namespace selector for the offsite destination; if unset existing `R2_*`/`S3_*` credentials may be reused automatically. |
+| `UMBRA_BACKUP_R2_CONFIG` | unset | Optional offsite credentials JSON file, gitignored as `<storage>/backup-r2.json`. |
 
 Invalid numbers fall back to the default with a warning at startup.
 
@@ -166,6 +171,34 @@ edits/restores, not disk or machine loss. Copy them offsite regularly, e.g.:
   on the bucket so a compromised host cannot wipe history.
 - Any other offsite target (another server, NAS) works the same way with
   `rsync`.
+
+## Offsite backup (R2/S3 copy)
+
+When `UMBRA_BACKUP_OFFSITE=1` (explicit opt-in; default OFF so nothing is copied until you opt in) and an offsite object store is configured (env vars `R2_BACKUP_*`/`S3_BACKUP_*` or an offsite `backup-r2.json`, or reuse of the R2/S3 credentials already configured via `loadObjectStoreConfig`), each successful auto or manual snapshot (`POST /api/backups` also triggers it) is uploaded to the bucket at key `<UMBRA_BACKUP_OFFSITE_PREFIX><filename>` — default is `backups/<filename>`. Uploads use `contentType: application/zip`, `Cache-Control: no-store`, and carry `x-amz-meta-sha256` (or `metadata.sha256`) containing the archive checksum. Remote objects are kept newest-first under `UMBRA_BACKUP_OFFSITE_KEEP` (default `UMBRA_BACKUP_KEEP`, 7) and pruned automatically after a snapshot finishes — only files matching the snapshot filename regex `umbra-backup-<YYYYMMDD-HHMMSS>[-N].zip` under the prefix are considered; unrelated bucket objects are never touched. A failed upload is logged as `[umbra-backup] offsite upload failed for <file>` with the local backup preserved and no server failure.
+
+The API reports the offsite state in `GET /api/backups`:
+
+```json
+{
+  "backups": [...],
+  "intervalHours": 24,
+  "keep": 7,
+  "enabled": true,
+  "offsite": {
+    "enabled": true,
+    "prefix": "backups",
+    "keep": 7,
+    "lastUpload": { "file": "umbra-backup-20261228-000000.zip", "bytes": 123456, "at": "...", "ok": true },
+    "remote": [{ "file": "umbra-backup-20261227-161500.zip", "bytes": 128934, "createdAt": "..." }]
+  }
+}
+```
+
+If offsite is enabled but no offsite store credentials exist, the local backups continue normally and a warning is logged (never crashes).
+
+### Downloading a backup from the bucket
+
+A new admin-only endpoint `GET /api/backups/offsite/:file` mirrors the filesystem endpoint; `:file` must match `umbra-backup-<YYYYMMDD-HHMMSS>[-N].zip` and the key resolves under the configured offsite prefix with strict traversal protection — use it to fetch a remote snapshot locally and restore it with `POST /api/restore` (existing restore validation applies unchanged). Keys are never served outside their snapshot naming guard, and secrets are never logged or returned.
 
 Note that snapshots contain the full catalog and images; keep the bucket
 private and encrypt at rest.

@@ -206,7 +206,7 @@ export default function AgeGate({ exempt = false, onDecline }: AgeGateProps) {
           </h1>
 
           <p className="ag-copy" id="ag-copy">
-            Umbra Archive contains adult material intended for people who are 18
+            Coswaifus Archive contains adult material intended for people who are 18
             or older, or the age of majority where you live. By entering you
             confirm you meet that age and that you accept the archive terms.
             If you are not, please leave.

@@ -1,5 +1,5 @@
 /*
- * Umbra Archive storage layer.
+ * Coswaifus Archive storage layer.
  *
  * Owns everything that touches UMBRA_STORAGE_DIR:
  *
@@ -42,7 +42,7 @@ const VARIANT_MEDIA_RE = new RegExp(`^(${UUID_SRC})-(sm|md|lg)\\.webp$`);
 const MEDIA_FILENAME_RE = new RegExp(
   `^${UUID_SRC}(?:\\.(?:jpg|jpeg|png|webp|gif|avif)|-(?:sm|md|lg)\\.webp)$`,
 );
-const CATALOG_VERSION = 1;
+export const CATALOG_VERSION = 1;
 const MEDIA_MIME = {
   jpg: "image/jpeg",
   jpeg: "image/jpeg",
@@ -450,7 +450,7 @@ export function createStorage(storageDir, options = {}) {
     try {
       processed = await processImage(buffer, { width: info.width, height: info.height });
     } catch (err) {
-      console.warn(`[umbra] image optimization failed for ${file}: ${err && err.message ? err.message : err}`);
+      console.warn(`[coswaifus] image optimization failed for ${file}: ${err && err.message ? err.message : err}`);
     }
 
     if (processed) {
@@ -471,11 +471,11 @@ export function createStorage(storageDir, options = {}) {
             bytes: variant.bytes,
           };
         } catch (err) {
-          console.warn(`[umbra] could not store ${tier} variant for ${file}: ${err && err.message ? err.message : err}`);
+          console.warn(`[coswaifus] could not store ${tier} variant for ${file}: ${err && err.message ? err.message : err}`);
         }
       }
       if (processed.errors?.length) {
-        console.warn(`[umbra] image optimization partial for ${file}: ${processed.errors.join("; ")}`);
+        console.warn(`[coswaifus] image optimization partial for ${file}: ${processed.errors.join("; ")}`);
       }
     }
 
@@ -627,7 +627,7 @@ export function createStorage(storageDir, options = {}) {
         processed = await processImage(buffer, { width: photo.width, height: photo.height });
       } catch (err) {
         summary.failed += 1;
-        console.warn(`[umbra] variant backfill failed for ${photo.file}: ${err && err.message ? err.message : err}`);
+        console.warn(`[coswaifus] variant backfill failed for ${photo.file}: ${err && err.message ? err.message : err}`);
         continue;
       }
 
@@ -646,7 +646,7 @@ export function createStorage(storageDir, options = {}) {
             bytes: variant.bytes,
           };
         } catch (err) {
-          console.warn(`[umbra] variant backfill could not store ${tier} for ${photo.file}: ${err && err.message ? err.message : err}`);
+          console.warn(`[coswaifus] variant backfill could not store ${tier} for ${photo.file}: ${err && err.message ? err.message : err}`);
         }
       }
 
@@ -666,7 +666,7 @@ export function createStorage(storageDir, options = {}) {
           }
         });
       } catch (err) {
-        console.warn(`[umbra] variant backfill could not update catalog for ${photo.file}: ${err && err.message ? err.message : err}`);
+        console.warn(`[coswaifus] variant backfill could not update catalog for ${photo.file}: ${err && err.message ? err.message : err}`);
       }
 
       if (!updated) {

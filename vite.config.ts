@@ -2,7 +2,7 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
 /*
- * Standalone Umbra Archive app.
+ * Standalone Coswaifus Archive app.
  *
  * Default dev port is 5173 (Vite's default). Override it per run with the CLI,
  * e.g. `npm run dev -- --host 0.0.0.0 --port 5180`, so two checkouts can run

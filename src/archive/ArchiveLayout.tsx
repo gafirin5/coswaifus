@@ -15,7 +15,7 @@ import { useCatalog, useFavorites, useSession, logout } from "./archiveStore";
 import "../styles/archive.css";
 import "../styles/archive-detail.css";
 
-const SITE_NAME = "Umbra Archive";
+const SITE_NAME = "Coswaifus Archive";
 
 const PRIMARY_LINKS = [
   { to: "/", label: "Index", end: true },
@@ -32,7 +32,7 @@ const ACCOUNT_LINKS = [
 ];
 
 export default function ArchiveLayout() {
-  const { pathname } = useLocation();
+  const { pathname, hash } = useLocation();
   const navigate = useNavigate();
   const catalog = useCatalog();
   const favorites = useFavorites();
@@ -48,10 +48,28 @@ export default function ArchiveLayout() {
   const accountButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    window.scrollTo(0, 0);
     setMenuOpen(false);
     setAccountOpen(false);
-  }, [pathname]);
+    const id = hash ? decodeURIComponent(hash.slice(1)) : "";
+    if (!id) {
+      window.scrollTo(0, 0);
+      return;
+    }
+    /* Re-apply the anchor jump once fonts/media settle so late layout shifts
+       cannot leave the target under the sticky header. */
+    const jump = () => document.getElementById(id)?.scrollIntoView();
+    jump();
+    const raf = window.requestAnimationFrame(jump);
+    const settle = () => {
+      if (document.readyState === "complete") jump();
+    };
+    window.addEventListener("load", settle);
+    void document.fonts?.ready.then(settle);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener("load", settle);
+    };
+  }, [pathname, hash]);
 
   /* Mobile drawer: lock scroll, move focus in, restore on close, Escape closes. */
   useEffect(() => {
@@ -168,7 +186,7 @@ export default function ArchiveLayout() {
 
           <Link to="/" className="u-brand" aria-label={`${SITE_NAME} home`}>
             <UmbraMark className="u-brand-mark" />
-            <span className="u-brand-word">Umbra</span>
+            <span className="u-brand-word">COSWAIFUS</span>
             <span className="u-brand-sub">Archive</span>
           </Link>
 
@@ -318,7 +336,7 @@ export default function ArchiveLayout() {
                 onClick={closeMenu}
               >
                 <UmbraMark className="u-brand-mark" />
-                <span className="u-brand-word">Umbra</span>
+                <span className="u-brand-word">COSWAIFUS</span>
                 <span className="u-brand-sub">Archive</span>
               </Link>
               <button
@@ -407,7 +425,7 @@ export default function ArchiveLayout() {
           <div className="u-footer-brand">
             <Link to="/" className="u-brand" aria-label={`${SITE_NAME} home`}>
               <UmbraMark className="u-brand-mark" />
-              <span className="u-brand-word">Umbra</span>
+              <span className="u-brand-word">COSWAIFUS</span>
             </Link>
             <p>An index of character works, kept in the dark.</p>
             <span className="u-adult">18+</span>
@@ -506,7 +524,7 @@ export default function ArchiveLayout() {
         </div>
 
         <div className="u-footer-bottom u-shell">
-          <span>© 2026 Umbra Archive</span>
+          <span>© 2026 Coswaifus Archive</span>
           <span>18+ · Fictional character works only. No real people are depicted.</span>
           <span>
             {catalog.works.length > 0 ? "Live catalog · synced with Studio" : "UI prototype · placeholder content"}

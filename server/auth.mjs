@@ -1,5 +1,5 @@
 /*
- * Admin authentication for Umbra Archive.
+ * Admin authentication for Coswaifus Archive.
  *
  * - Password comes from UMBRA_ADMIN_PASSWORD, legacy UMBRA_ADMIN_TOKEN, or a
  *   generated passphrase persisted at <storage>/admin-password.txt (0600).
@@ -141,18 +141,18 @@ export async function createAdminAuth({
   if (envPassword) {
     password = envPassword;
     passwordSource = "env-password";
-    log.info("[umbra-auth] admin password loaded from UMBRA_ADMIN_PASSWORD");
+    log.info("[coswaifus-auth] admin password loaded from UMBRA_ADMIN_PASSWORD");
   } else if (envToken) {
     password = envToken;
     passwordSource = "env-token";
-    log.info("[umbra-auth] admin password loaded from UMBRA_ADMIN_TOKEN");
+    log.info("[coswaifus-auth] admin password loaded from UMBRA_ADMIN_TOKEN");
   } else {
     const loaded = await loadOrCreatePasswordFile(passwordFile);
     password = loaded.password;
     passwordSource = "file";
     generatedPassword = loaded.generated;
     log.info(
-      `[umbra-auth] admin password ${generatedPassword ? "generated" : "loaded"} at ${passwordFile}`,
+      `[coswaifus-auth] admin password ${generatedPassword ? "generated" : "loaded"} at ${passwordFile}`,
     );
   }
 

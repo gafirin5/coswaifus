@@ -1,5 +1,5 @@
 /*
- * Umbra Archive dynamic SEO endpoints.
+ * Coswaifus Archive dynamic SEO endpoints.
  *
  * Mounted BEFORE the static/SPA handlers so the dynamic routes win over the
  * static fallbacks in `public/` (and `dist/`):
@@ -288,7 +288,7 @@ export function renderSitemapXml(catalog, baseUrl) {
 
 export function renderRobotsTxt(baseUrl) {
   return [
-    "# Umbra Archive — robots policy",
+    "# Coswaifus Archive — robots policy",
     "User-agent: *",
     "Allow: /",
     "Disallow: /studio",
@@ -391,7 +391,7 @@ function buildCardSvg({ eyebrow, title, metaLines, hasCover, fallbackNote }) {
   <rect x="34" y="34" width="${WIDTH - 48}" height="${HEIGHT - 48}" fill="none" stroke="#fe90e8" stroke-width="2" opacity="0.55"/>
   <rect x="24" y="24" width="${WIDTH - 48}" height="${HEIGHT - 48}" fill="none" stroke="#ffffff" stroke-width="2"/>
   <rect x="72" y="66" width="18" height="18" fill="#fe90e8"/>
-  <text x="104" y="86" font-family="DejaVu Sans, Liberation Sans, Arial, sans-serif" font-weight="800" font-size="30" letter-spacing="4" fill="#ffffff">UMBRA ARCHIVE</text>
+  <text x="104" y="86" font-family="DejaVu Sans, Liberation Sans, Arial, sans-serif" font-weight="800" font-size="30" letter-spacing="4" fill="#ffffff">COSWAIFUS ARCHIVE</text>
   <rect x="1014" y="60" width="114" height="44" rx="4" fill="#1a1b1e" stroke="#ffffff" stroke-width="2"/>
   <rect x="1017" y="63" width="114" height="44" rx="4" fill="none" stroke="#0b0b0d" stroke-width="2" transform="translate(3 3)"/>
   <text x="1071" y="91" text-anchor="middle" font-family="DejaVu Sans, Liberation Sans, Arial, sans-serif" font-weight="800" font-size="24" fill="#ffffff">18+</text>
@@ -401,7 +401,7 @@ function buildCardSvg({ eyebrow, title, metaLines, hasCover, fallbackNote }) {
   ${titleNodes}
   ${metaNodes}
   <line x1="72" y1="522" x2="1128" y2="522" stroke="#ffffff" stroke-opacity="0.22" stroke-width="2"/>
-  <text x="72" y="572" font-family="DejaVu Sans, Liberation Sans, Arial, sans-serif" font-weight="500" font-size="22" fill="#949dad">${xmlText(fallbackNote ? "Umbra Archive · character work index" : "A dark, editorial index of fictional character works.")}</text>
+  <text x="72" y="572" font-family="DejaVu Sans, Liberation Sans, Arial, sans-serif" font-weight="500" font-size="22" fill="#949dad">${xmlText(fallbackNote ? "Coswaifus Archive · character work index" : "A dark, editorial index of fictional character works.")}</text>
   <text x="1128" y="572" text-anchor="end" font-family="DejaVu Sans, Liberation Sans, Arial, sans-serif" font-weight="600" font-size="20" fill="#949dad">Adults only · 18+</text>
 </svg>`;
 }
@@ -709,7 +709,7 @@ export function createSeoRouter({ storage, deriveCatalog }) {
       }
       return res.send(cached.buffer);
     } catch (err) {
-      console.warn(`[umbra] og card failed: ${err && err.message ? err.message : "unknown error"}`);
+      console.warn(`[coswaifus] og card failed: ${err && err.message ? err.message : "unknown error"}`);
       return res.status(500).type("text/plain").send("OG image unavailable\n");
     }
   });
