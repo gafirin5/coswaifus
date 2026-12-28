@@ -11,6 +11,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { readEnv, readEnvEntry } from "./env.mjs";
 
 export const R2_ORDER = ["R2_ACCOUNT_ID", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_ENDPOINT", "R2_PUBLIC_URL", "R2_PREFIX", "R2_REGION"];
 export const S3_ORDER = ["S3_ACCOUNT_ID", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY", "S3_ENDPOINT", "S3_PUBLIC_URL", "S3_PREFIX", "S3_REGION"];
@@ -50,7 +51,7 @@ export class ObjectStoreError extends Error {
 
 function firstEnv(env, names) {
   for (const name of names) {
-    const value = env[name];
+    const value = readEnvEntry(env, name, [name]).value;
     if (typeof value === "string" && value.trim() !== "") return value.trim();
   }
   return "";
@@ -95,14 +96,15 @@ function pick(obj, key) {
  * Returns null when no driver and no credentials are present.
  */
 export function loadObjectStoreConfig(env = process.env) {
-  const driver = String(env.UMBRA_STORAGE_DRIVER || "").trim().toLowerCase();
+  const driver = String(readEnv(env, "STORAGE_DRIVER") || "").trim().toLowerCase();
   if (driver && driver !== "r2" && driver !== "s3" && driver !== "local") {
-    throw new ObjectStoreError(`Unsupported UMBRA_STORAGE_DRIVER "${driver}" (expected r2, s3 or local)`);
+    throw new ObjectStoreError(`Unsupported COSWAIFUS_STORAGE_DRIVER "${driver}" (expected r2, s3 or local)`);
   }
 
-  const configPath = env.UMBRA_R2_CONFIG
-    ? path.resolve(String(env.UMBRA_R2_CONFIG))
-    : path.resolve(String(env.UMBRA_STORAGE_DIR || "./storage"), "r2.json");
+  const r2ConfigEnv = readEnv(env, "R2_CONFIG");
+  const configPath = r2ConfigEnv
+    ? path.resolve(String(r2ConfigEnv))
+    : path.resolve(String(readEnv(env, "STORAGE_DIR") || "./storage"), "r2.json");
   const file = readConfigFile(configPath);
 
   const order = driver === "s3" ? [S3_ORDER, R2_ORDER] : [R2_ORDER, S3_ORDER];
@@ -231,30 +233,34 @@ async function toBuffer(body) {
 
 /**
  * Load object store config dedicated for the offsite backup destination,
- * independent from the media driver configured with UMBRA_STORAGE_DRIVER.
+ * independent from the media driver configured with COSWAIFUS_STORAGE_DRIVER
+ * (legacy UMBRA_STORAGE_DRIVER).
  *
  * Resolution order:
- *  1. UMBRA_BACKUP_OFFSITE_DRIVER selects the r2/s3 credential namespace
- *     (R2_BACKUP_* or S3_BACKUP_* env vars, plus the matching <storage>/backup-r2.json file).
+ *  1. COSWAIFUS_BACKUP_OFFSITE_DRIVER (legacy UMBRA_BACKUP_OFFSITE_DRIVER) selects
+ *     the r2/s3 credential namespace (R2_BACKUP_* or S3_BACKUP_* env vars, with
+ *     COSWAIFUS_/UMBRA_ prefixes accepted, plus the matching <storage>/backup-r2.json file).
  *  2. Otherwise R2/S3 env vars are scanned in [R2_ORDER, S3_ORDER] order (same
  *     semantics as loadObjectStoreConfig) so backups can share existing R2/S3 creds.
- *  3. Config file is UMBRA_BACKUP_R2_CONFIG, else <UMBRA_STORAGE_DIR>/backup-r2.json.
+ *  3. Config file is COSWAIFUS_BACKUP_R2_CONFIG (legacy UMBRA_BACKUP_R2_CONFIG),
+ *     else <COSWAIFUS_STORAGE_DIR>/backup-r2.json.
  * Returns null when no driver, no credentials and no config file (no crash).
  * Never includes secrets in thrown errors.
  */
 export function loadOffsiteObjectStoreConfig(env = process.env) {
-  const driver = String(env.UMBRA_BACKUP_OFFSITE_DRIVER || "").trim().toLowerCase();
+  const driver = String(readEnv(env, "BACKUP_OFFSITE_DRIVER") || "").trim().toLowerCase();
   if (driver && driver !== "r2" && driver !== "s3") {
     throw new ObjectStoreError(
-      `Unsupported UMBRA_BACKUP_OFFSITE_DRIVER "${driver}" (expected r2, s3 or local)`,
+      `Unsupported COSWAIFUS_BACKUP_OFFSITE_DRIVER "${driver}" (expected r2, s3 or local)`,
     );
   }
 
   const isS3 = driver === "s3";
   const order = isS3 ? OFFSITE_S3_ORDER : OFFSITE_R2_ORDER;
-  const configPath = env.UMBRA_BACKUP_R2_CONFIG
-    ? path.resolve(String(env.UMBRA_BACKUP_R2_CONFIG))
-    : path.resolve(String(env.UMBRA_STORAGE_DIR || "./storage"), "backup-r2.json");
+  const backupConfigEnv = readEnv(env, "BACKUP_R2_CONFIG");
+  const configPath = backupConfigEnv
+    ? path.resolve(String(backupConfigEnv))
+    : path.resolve(String(readEnv(env, "STORAGE_DIR") || "./storage"), "backup-r2.json");
   const file = readConfigFile(configPath);
 
   const fromEnv = (field) => {

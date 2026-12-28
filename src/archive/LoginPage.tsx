@@ -10,7 +10,7 @@ import {
   MailIcon,
   ShieldIcon,
   TagIcon,
-  UmbraMark,
+  CoswaifusMark,
   UserIcon,
 } from "./ArchiveIcons";
 import { login, logout, useSession } from "./archiveStore";
@@ -165,7 +165,7 @@ export default function LoginPage() {
       <div className="ud-auth">
         <section className="ud-auth-aside" aria-labelledby="ud-login-title">
           <div className="u-brand u-login-brand">
-            <UmbraMark className="u-brand-mark" />
+            <CoswaifusMark className="u-brand-mark" />
             <span className="u-brand-word">COSWAIFUS</span>
             <span className="u-brand-sub">Archive</span>
           </div>

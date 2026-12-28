@@ -14,20 +14,32 @@
  * seed/empty value and only reads storage after mount. `getServerSnapshot`
  * helpers mirror that for hydration.
  *
- * Catalog override: if `localStorage["umbra:archive:catalog"]` holds valid JSON
- * matching the catalog shape, it replaces the seed arrays. That lets a
+ * Catalog override: if `localStorage["coswaifus:archive:catalog"]` (or the
+ * legacy `umbra:archive:catalog`) holds valid JSON matching the catalog shape,
+ * it replaces the seed arrays. Legacy keys are migrated on read. That lets a
  * verification script inject placeholder fixtures without committing content.
  */
 import { useSyncExternalStore } from "react";
 import {
   CATALOG_STORAGE_KEY,
+  LEGACY_CATALOG_STORAGE_KEY,
   FAVORITES_STORAGE_KEY,
+  LEGACY_FAVORITES_STORAGE_KEY,
   SESSION_STORAGE_KEY,
+  LEGACY_SESSION_STORAGE_KEY,
   SEED_CATALOG,
   type ArchiveCatalog,
   type ArchiveWork,
 } from "./archiveData";
-import { CATALOG_CHANGED_EVENT, CATALOG_REVISION_KEY } from "./archiveApi";
+import {
+  CATALOG_REVISION_KEY,
+  LEGACY_CATALOG_REVISION_KEY,
+  isStorageKey,
+  readStorageItem,
+  removeStorageItem,
+  writeStorageItem,
+} from "./archiveStorage";
+import { CATALOG_CHANGED_EVENT } from "./archiveApi";
 
 /* ------------------------------------------------------------------ */
 /* Types                                                              */
@@ -49,10 +61,10 @@ export interface FavoritesState {
 const hasWindow = (): boolean =>
   typeof window !== "undefined" && typeof window.localStorage !== "undefined";
 
-function readJson<T>(key: string): T | null {
+function readJson<T>(key: string, legacyKey: string): T | null {
   if (!hasWindow()) return null;
   try {
-    const raw = window.localStorage.getItem(key);
+    const raw = readStorageItem(key, legacyKey);
     if (!raw) return null;
     return JSON.parse(raw) as T;
   } catch {
@@ -60,22 +72,18 @@ function readJson<T>(key: string): T | null {
   }
 }
 
-function writeJson(key: string, value: unknown): void {
+function writeJson(key: string, legacyKey: string, value: unknown): void {
   if (!hasWindow()) return;
   try {
-    window.localStorage.setItem(key, JSON.stringify(value));
+    writeStorageItem(key, legacyKey, JSON.stringify(value));
   } catch {
     /* quota / private-mode failures are non-fatal */
   }
 }
 
-function removeKey(key: string): void {
+function removeKey(key: string, legacyKey: string): void {
   if (!hasWindow()) return;
-  try {
-    window.localStorage.removeItem(key);
-  } catch {
-    /* ignore */
-  }
+  removeStorageItem(key, legacyKey);
 }
 
 /* ------------------------------------------------------------------ */
@@ -109,25 +117,31 @@ const catalogEmitter = createEmitter();
  */
 if (hasWindow()) {
   window.addEventListener("storage", (event) => {
-    if (
-      event.key === FAVORITES_STORAGE_KEY ||
-      event.key === SESSION_STORAGE_KEY ||
-      event.key === CATALOG_STORAGE_KEY ||
-      event.key === CATALOG_REVISION_KEY ||
-      event.key === null
-    ) {
+    const favoritesChanged =
+      isStorageKey(event.key, FAVORITES_STORAGE_KEY, LEGACY_FAVORITES_STORAGE_KEY) ||
+      event.key === null;
+    const sessionChanged =
+      isStorageKey(event.key, SESSION_STORAGE_KEY, LEGACY_SESSION_STORAGE_KEY) ||
+      event.key === null;
+    const catalogChanged =
+      isStorageKey(event.key, CATALOG_STORAGE_KEY, LEGACY_CATALOG_STORAGE_KEY) ||
+      event.key === null;
+    const revisionChanged =
+      isStorageKey(event.key, CATALOG_REVISION_KEY, LEGACY_CATALOG_REVISION_KEY) ||
+      event.key === null;
+    if (favoritesChanged || sessionChanged || catalogChanged || revisionChanged) {
       favoritesLoaded = false;
       sessionLoaded = false;
-      if (event.key === CATALOG_STORAGE_KEY || event.key === null) {
+      if (catalogChanged) {
         catalogLoaded = false;
         catalogFetchedOnce = false;
       }
       favoritesEmitter.emit();
       sessionEmitter.emit();
-      if (event.key === CATALOG_REVISION_KEY) {
+      if (revisionChanged) {
         /* Keep the current server catalog visible while the refresh runs. */
         void refreshCatalog();
-      } else if (event.key === CATALOG_STORAGE_KEY || event.key === null) {
+      } else if (catalogChanged) {
         catalogEmitter.emit();
       }
     }
@@ -144,7 +158,7 @@ if (hasWindow()) {
 /* ------------------------------------------------------------------ */
 
 function loadFavorites(): FavoritesState {
-  const stored = readJson<string[]>(FAVORITES_STORAGE_KEY);
+  const stored = readJson<string[]>(FAVORITES_STORAGE_KEY, LEGACY_FAVORITES_STORAGE_KEY);
   const ids = Array.isArray(stored) ? stored.filter((id) => typeof id === "string") : [];
   return { ids };
 }
@@ -185,7 +199,7 @@ export function toggleFavorite(id: string): boolean {
     nowFavorite = true;
   }
   favoritesCache = { ids: [...set] };
-  writeJson(FAVORITES_STORAGE_KEY, favoritesCache.ids);
+  writeJson(FAVORITES_STORAGE_KEY, LEGACY_FAVORITES_STORAGE_KEY, favoritesCache.ids);
   favoritesEmitter.emit();
   return nowFavorite;
 }
@@ -193,7 +207,7 @@ export function toggleFavorite(id: string): boolean {
 export function clearFavorites(): void {
   favoritesCache = { ids: [] };
   favoritesLoaded = true;
-  removeKey(FAVORITES_STORAGE_KEY);
+  removeKey(FAVORITES_STORAGE_KEY, LEGACY_FAVORITES_STORAGE_KEY);
   favoritesEmitter.emit();
 }
 
@@ -210,7 +224,7 @@ export function useFavorites(): FavoritesState {
 /* ------------------------------------------------------------------ */
 
 function loadSession(): Session | null {
-  const stored = readJson<Session>(SESSION_STORAGE_KEY);
+  const stored = readJson<Session>(SESSION_STORAGE_KEY, LEGACY_SESSION_STORAGE_KEY);
   if (
     stored &&
     typeof stored.email === "string" &&
@@ -260,7 +274,7 @@ export function login(email: string, name?: string): Session | null {
   };
   sessionCache = next;
   sessionLoaded = true;
-  writeJson(SESSION_STORAGE_KEY, next);
+  writeJson(SESSION_STORAGE_KEY, LEGACY_SESSION_STORAGE_KEY, next);
   sessionEmitter.emit();
   emitToast({ kind: "success", message: `Signed in as ${next.name}.` });
   return next;
@@ -269,7 +283,7 @@ export function login(email: string, name?: string): Session | null {
 export function logout(): void {
   sessionCache = null;
   sessionLoaded = true;
-  removeKey(SESSION_STORAGE_KEY);
+  removeKey(SESSION_STORAGE_KEY, LEGACY_SESSION_STORAGE_KEY);
   sessionEmitter.emit();
   emitToast({ kind: "info", message: "Signed out." });
 }
@@ -322,7 +336,7 @@ function normalizeCatalog(value: unknown): ArchiveCatalog | null {
 }
 
 function loadCatalog(): ArchiveCatalog {
-  const override = readJson<unknown>(CATALOG_STORAGE_KEY);
+  const override = readJson<unknown>(CATALOG_STORAGE_KEY, LEGACY_CATALOG_STORAGE_KEY);
   const normalized = normalizeCatalog(override);
   if (normalized) return normalized;
   return SEED_CATALOG;

@@ -2,7 +2,7 @@
  * End-to-end tests for Coswaifus Archive running in R2 / S3 object-storage mode.
  *
  * Each test group spawns its own server (server/index.mjs) on a free ephemeral
- * port with a throwaway UMBRA_STORAGE_DIR, pointed at an in-process mock S3
+ * port with a throwaway COSWAIFUS_STORAGE_DIR, pointed at an in-process mock S3
  * endpoint (SigV4 verified) and a mock public CDN origin. No real R2 calls and
  * no real credentials are used; the production ./storage directory and any
  * server already running on PORT=5173 are never touched.
@@ -301,14 +301,14 @@ export async function startServer({ storage, env = {} } = {}) {
   const storageDir = storage ?? path.join(await makeTempDir(), "storage");
   const clean = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (!key.startsWith("UMBRA_") && key !== "PORT") clean[key] = value;
+    if (!key.startsWith("COSWAIFUS_") && !key.startsWith("UMBRA_") && key !== "PORT") clean[key] = value;
   }
   const childEnv = {
     ...clean,
     PORT: String(port),
-    UMBRA_STORAGE_DIR: storageDir,
-    UMBRA_BACKUP_ENABLED: "0",
-    UMBRA_ADMIN_PASSWORD: TEST_ADMIN_PASSWORD,
+    COSWAIFUS_STORAGE_DIR: storageDir,
+    COSWAIFUS_BACKUP_ENABLED: "0",
+    COSWAIFUS_ADMIN_PASSWORD: TEST_ADMIN_PASSWORD,
     ...env,
   };
   const child = spawn(process.execPath, ["server/index.mjs"], {
@@ -377,7 +377,9 @@ export async function startServer({ storage, env = {} } = {}) {
     anonymous: true,
   });
   const setCookies = typeof login.headers.getSetCookie === "function" ? login.headers.getSetCookie() : [login.headers.get("set-cookie")];
-  const pair = (setCookies || []).map((raw) => String(raw || "").split(";")[0]).find((p) => p.startsWith("umbra_admin="));
+  const pair = (setCookies || [])
+    .map((raw) => String(raw || "").split(";")[0])
+    .find((p) => p.startsWith("coswaifus_admin=") || p.startsWith("umbra_admin="));
   if (login.status !== 200 || !pair || !login.json?.csrfToken) {
     await server.stop();
     throw new Error(`auto login failed (${login.status}): ${login.text.slice(0, 300)}\n${output}`);
@@ -393,7 +395,7 @@ async function api(server, method, urlPath, { body, headers = {}, anonymous = fa
   const unsafe = !["GET", "HEAD", "OPTIONS"].includes(String(method).toUpperCase());
   if (!anonymous && server.cookie && !lower.has("cookie") && !lower.has("authorization") && !lower.has("x-admin-token")) {
     finalHeaders.cookie = server.cookie;
-    if (unsafe && server.csrf && !lower.has("x-umbra-csrf")) finalHeaders["x-umbra-csrf"] = server.csrf;
+    if (unsafe && server.csrf && !lower.has("x-coswaifus-csrf") && !lower.has("x-umbra-csrf")) finalHeaders["x-coswaifus-csrf"] = server.csrf;
   }
   let payload;
   if (body instanceof FormData) payload = body;
@@ -445,7 +447,7 @@ async function readCatalog(server) {
 
 function r2Env(mock, publicOrigin, extra = {}) {
   return {
-    UMBRA_STORAGE_DRIVER: "r2",
+    COSWAIFUS_STORAGE_DRIVER: "r2",
     R2_ENDPOINT: mock.endpoint,
     R2_BUCKET: BUCKET,
     R2_ACCESS_KEY_ID: AK,
@@ -676,7 +678,7 @@ test("R2 mode: credentials from storage/r2.json and misconfiguration fails close
       const storage = path.join(await makeTempDir(), "storage");
       const server = await startServer({
         storage,
-        env: { UMBRA_STORAGE_DRIVER: "r2", R2_BUCKET: BUCKET, R2_ACCESS_KEY_ID: AK },
+        env: { COSWAIFUS_STORAGE_DRIVER: "r2", R2_BUCKET: BUCKET, R2_ACCESS_KEY_ID: AK },
       }).catch((err) => err);
       // startServer rejects because the process exits before /api/health is ready.
       assert.ok(server instanceof Error, "server should not start with incomplete credentials");

@@ -65,7 +65,8 @@ Radii: `4px`. Offset shadows: `--u-shadow` = `4px 4px 0` (cards),
 `--u-shadow-sm` = `2px 2px 0` (buttons, badges). Max width: `1280px`. Spacing
 rhythm is section-based with `clamp()` so mobile keeps the same proportions.
 
-All visual tokens and rules are scoped under `.umbra` so the shell is portable;
+All visual tokens and rules are scoped under `.coswaifus` (selectors also accept
+the legacy `.umbra` root class) so the shell is portable;
 `src/styles/globals.css` provides only a minimal reset (box-sizing, base body
 colors, `a`/`button` inheritance) for the standalone page.
 
@@ -129,7 +130,7 @@ paragraph, a primary confirm ("I am 18 or older — Enter"), a secondary decline
 confirmation" action. It uses the shell palette (`#1a1b1e` ground, `#25262b`
 panel, 2px white chrome, 4px radius, hard `10px 10px 0 #0b0b0d` offset), Manrope
 800-900 uppercase, and respects `prefers-reduced-motion`. Acceptance is the only
-path: it writes the `umbra:archive:age-ok` key and reveals the app; decline and
+path: it writes the `coswaifus:archive:age-ok` key and reveals the app; decline and
 Escape redirect to Google without rendering content, and returning (back button)
 re-gates. The gate is mounted once above `Routes` in `App.tsx` and is exempt on
 `/studio`; the underlying shell is `inert` while open.

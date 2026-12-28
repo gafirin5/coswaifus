@@ -9,22 +9,45 @@ Everything here is original code and synthetic placeholders: no external images,
 no hotlinks, no scraped content, and no third-party branding. The brand name
 "Coswaifus Archive" is invented for this build.
 
-### Branding vs. legacy identifiers
+### Branding and legacy aliases
 
-The product was renamed from "Umbra Archive" to "Coswaifus Archive". Only
-user-visible copy (UI text, titles, meta/OG tags, manifest, robots/sitemap,
-icons, docs) uses the new name. The following technical identifiers keep the
-old `umbra` spelling on purpose so existing deployments, browsers and backups
-keep working:
+The product is **Coswaifus Archive**. Canonical technical identifiers use the
+`coswaifus` name, while legacy `umbra` identifiers stay accepted as fallbacks
+so existing deployments, browsers, cookies, localStorage data, backups and
+tests keep working with no data loss:
 
-- `UMBRA_*` environment variables (`UMBRA_ADMIN_PASSWORD`, `UMBRA_STORAGE_DIR`, ...)
-- `localStorage` keys `umbra:archive:*` and their events, the `umbra_admin`
-  session cookie and the `x-umbra-csrf` header
-- CSS class `.umbra`, `.u-*`, `us-`/`ut-` prefixes, `--u-*` tokens, and the
-  `UmbraMark` component/file names (`Archive*` files, routes, URLs)
-- Backup filenames `umbra-backup-*.zip` and the `[umbra-backup]` log prefix
-- R2/S3 bucket, key prefix (`umbra`), `umbra-media-test`, Supabase table/view
-  names, the JSON-LD script id `umbra-seo-jsonld`, and the repository folder name
+- **Environment:** canonical `COSWAIFUS_*` variables (`COSWAIFUS_STORAGE_DIR`,
+  `COSWAIFUS_ADMIN_PASSWORD`, `COSWAIFUS_BACKUP_*`, `COSWAIFUS_R2_*`, ...).
+  Legacy `UMBRA_*` names are used when the canonical name is unset; if both are
+  set, `COSWAIFUS_*` wins. Existing generic `R2_*`/`S3_*`/`SUPABASE_*` and
+  `PUBLIC_URL` names remain accepted after the `UMBRA_*` fallback.
+- **localStorage:** canonical keys `coswaifus:archive:*` (`catalog`, `favorites`,
+  `session`, `age-ok`, `catalog:rev`) and canonical custom events. Reads fall
+  back to legacy `umbra:archive:*` values and copy them to the canonical key;
+  writes target the canonical key and clear the legacy key.
+- **Auth:** canonical `coswaifus_admin` cookie and `x-coswaifus-csrf` header.
+  The server still accepts the legacy `umbra_admin` cookie (migrating it to the
+  canonical cookie on authenticated requests), clears both on logout, and
+  accepts `x-umbra-csrf` as a fallback CSRF header.
+- **Styles/components:** canonical `.coswaifus` root class with selectors that
+  also match legacy `.umbra`; `.u-*`, `us-`/`ut-` prefixes and `--u-*` tokens
+  are kept. `CoswaifusMark` is the canonical component export, with `UmbraMark`
+  kept as a legacy alias.
+- **Backups:** new snapshots are named `coswaifus-backup-*.zip` and logs use
+  `[coswaifus-backup]`. Legacy `umbra-backup-*.zip` files are still listed,
+  downloaded, restorable, pruned and accepted by offsite retention.
+- **SEO:** JSON-LD uses `<script id="coswaifus-seo-jsonld">`; stale legacy
+  `umbra-seo-jsonld` blocks are removed.
+
+Infrastructure identifiers intentionally kept for compatibility:
+
+- The existing R2 bucket `umbra-media-test` and key prefix `umbra` (configurable
+  through `R2_PREFIX` / `COSWAIFUS_R2_PREFIX`).
+- Supabase schema/table/view names in project `coswives` (ref
+  `znqnfoemlowgrmwaomyi`).
+- The repository folder name `umbra-archive` (and local path
+  `/data/workspace/umbra-archive`).
+- Existing `Archive*.tsx` component/file names and routes; URLs are unchanged.
 
 ## Stack
 
@@ -32,7 +55,7 @@ keep working:
 - `react-router-dom` for client-side routing
 - Plain CSS design system (dark neo-brutalist theme, responsive, no UI framework)
 - Self-hosted **Manrope** variable font (`src/assets/fonts/`)
-- Express 5 + Multer 2 backend (`server/`) with file-based storage (`UMBRA_STORAGE_DIR`)
+- Express 5 + Multer 2 backend (`server/`) with file-based storage (`COSWAIFUS_STORAGE_DIR`)
 - `sharp` image pipeline (responsive WebP variants) + `archiver` / `adm-zip` for ZIP backup & restore
 - Favorites and demo session stay in `localStorage`; the catalog comes from the API
 
@@ -50,7 +73,7 @@ npm run dev          # Vite on http://localhost:5173, proxies /api and /media to
 ```
 
 Vite proxies `/api` and `/media` to `http://127.0.0.1:8787`; set
-`UMBRA_API_PORT` if the backend runs on another port. Run Vite on another port
+`COSWAIFUS_API_PORT` if the backend runs on another port. Run Vite on another port
 when 5173 is taken:
 
 ```bash
@@ -69,38 +92,42 @@ still serves the API and returns a plain 503 with a hint for page routes.
 
 ### Environment variables
 
+Canonical variables use the `COSWAIFUS_*` prefix; legacy `UMBRA_*` names still
+work as fallbacks whenever the canonical variable is unset, and `COSWAIFUS_*`
+wins if both are set.
+
 | Variable             | Default     | Purpose                                                              |
 | -------------------- | ----------- | -------------------------------------------------------------------- |
 | `PORT`               | `5173`      | HTTP port for `npm start` / `npm run server`. `dev:server` sets 8787. |
-| `UMBRA_STORAGE_DIR`  | `./storage` | Catalog and media directory. Relative paths resolve from the repo root. |
-| `UMBRA_ADMIN_PASSWORD`| unset      | Admin password for Studio sign-in and API auth. When unset, a non-empty `UMBRA_ADMIN_TOKEN` is used for compatibility; if both are unset, a strong password is generated once at `<storage>/admin-password.txt` (mode `0600`). |
-| `UMBRA_ADMIN_TOKEN`  | unset       | Legacy fallback accepted as the admin password when `UMBRA_ADMIN_PASSWORD` is unset. Bearer / `x-admin-token` clients can send the active password (or legacy token). |
-| `UMBRA_MAX_FILE_MB`  | `25`        | Per-file upload limit in MB.                                         |
-| `UMBRA_MAX_BACKUP_MB`| `500`       | Max restore archive upload size in MB (also caps multipart body).    |
-| `UMBRA_BACKUP_OFFSITE` | unset | Opt-in: any value other than `0`/`false`/`no`/`off` enables uploading each snapshot ZIP to the offsite store (default OFF). |
-| `UMBRA_BACKUP_OFFSITE_PREFIX` | `backups/` | Object-store key prefix prepended to snapshot filenames. |
-| `UMBRA_BACKUP_OFFSITE_KEEP` | same as `UMBRA_BACKUP_KEEP` (`7`) | Number of most recent matching remote snapshots kept, independent from local retention. |
-| `UMBRA_BACKUP_OFFSITE_DRIVER` | unset | Optional r2/s3 namespace selector for the offsite destination; existing `R2_*`/`S3_*` may be reused automatically. |
-| `UMBRA_BACKUP_R2_CONFIG` | unset | Optional offsite JSON credentials file, gitignored as `<storage>/backup-r2.json`. |
-| `UMBRA_DIST_DIR`     | `./dist`    | Directory containing the built SPA.                                  |
-| `UMBRA_API_PORT`     | `8787`      | Vite dev proxy target port (read by `vite.config.ts` only).          |
-| `UMBRA_PUBLIC_URL`   | placeholder | Absolute public origin used for robots/sitemap/OG links. `Host`/`X-Forwarded-Host` headers are ignored. `PUBLIC_URL` is accepted as a legacy fallback. |
-| `UMBRA_TRUST_PROXY`  | `1`         | Express `trust proxy` setting (hop count, `loopback`/`uniquelocal`/subnet list, or `false`). Controls `req.ip` (login + OG rate limits) and `req.secure` (`Secure` cookies, HSTS). |
-| `UMBRA_HSTS`         | `1`         | Send `Strict-Transport-Security` on HTTPS requests. `0` disables. |
-| `UMBRA_MEDIA_ORIGINS`| unset      | Extra origins allowed in `img-src` (space/comma list), e.g. a CDN host. R2/S3 public URL + endpoint are added automatically when object storage is on. |
-| `UMBRA_OG_RATE_MAX`  | `60`        | Per-IP `/og/*` card requests per window. `UMBRA_OG_RATE_WINDOW_SECONDS` (default `60`) sets the window. |
-| `UMBRA_STORAGE_DRIVER` | unset     | `local` (default), `r2` or `s3`. When `r2`/`s3`, photo originals and `sm`/`md`/`lg` variants live in the object bucket and are served from `R2_PUBLIC_URL` / `S3_PUBLIC_URL`. Config comes from `R2_*`/`S3_*` env vars or `<storage>/r2.json` (`UMBRA_R2_CONFIG` overrides the path); env wins. See `docs/R2.md`. |
-| `UMBRA_DATA_DRIVER` | unset     | `local` (default) or `supabase`. When `supabase`, the catalog metadata is served from a PostgREST endpoint via `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` (or `<storage>/supabase.json`) and the schema is in project `coswives` (ref `znqnfoemlowgrmwaomyi`). See `docs/SUPABASE.md`. |
+| `COSWAIFUS_STORAGE_DIR`  | `./storage` | Catalog and media directory. Relative paths resolve from the repo root. |
+| `COSWAIFUS_ADMIN_PASSWORD`| unset      | Admin password for Studio sign-in and API auth. When unset, a non-empty `COSWAIFUS_ADMIN_TOKEN` is used for compatibility; if both are unset, a strong password is generated once at `<storage>/admin-password.txt` (mode `0600`). |
+| `COSWAIFUS_ADMIN_TOKEN`  | unset       | Legacy fallback accepted as the admin password when `COSWAIFUS_ADMIN_PASSWORD` is unset. Bearer / `x-admin-token` clients can send the active password (or legacy token). |
+| `COSWAIFUS_MAX_FILE_MB`  | `25`        | Per-file upload limit in MB.                                         |
+| `COSWAIFUS_MAX_BACKUP_MB`| `500`       | Max restore archive upload size in MB (also caps multipart body).    |
+| `COSWAIFUS_BACKUP_OFFSITE` | unset | Opt-in: any value other than `0`/`false`/`no`/`off` enables uploading each snapshot ZIP to the offsite store (default OFF). |
+| `COSWAIFUS_BACKUP_OFFSITE_PREFIX` | `backups/` | Object-store key prefix prepended to snapshot filenames. |
+| `COSWAIFUS_BACKUP_OFFSITE_KEEP` | same as `COSWAIFUS_BACKUP_KEEP` (`7`) | Number of most recent matching remote snapshots kept, independent from local retention. |
+| `COSWAIFUS_BACKUP_OFFSITE_DRIVER` | unset | Optional r2/s3 namespace selector for the offsite destination; existing `R2_*`/`S3_*` may be reused automatically. |
+| `COSWAIFUS_BACKUP_R2_CONFIG` | unset | Optional offsite JSON credentials file, gitignored as `<storage>/backup-r2.json`. |
+| `COSWAIFUS_DIST_DIR`     | `./dist`    | Directory containing the built SPA.                                  |
+| `COSWAIFUS_API_PORT`     | `8787`      | Vite dev proxy target port (read by `vite.config.ts` only).          |
+| `COSWAIFUS_PUBLIC_URL`   | placeholder | Absolute public origin used for robots/sitemap/OG links. `Host`/`X-Forwarded-Host` headers are ignored. `PUBLIC_URL` is accepted as a legacy fallback. |
+| `COSWAIFUS_TRUST_PROXY`  | `1`         | Express `trust proxy` setting (hop count, `loopback`/`uniquelocal`/subnet list, or `false`). Controls `req.ip` (login + OG rate limits) and `req.secure` (`Secure` cookies, HSTS). |
+| `COSWAIFUS_HSTS`         | `1`         | Send `Strict-Transport-Security` on HTTPS requests. `0` disables. |
+| `COSWAIFUS_MEDIA_ORIGINS`| unset      | Extra origins allowed in `img-src` (space/comma list), e.g. a CDN host. R2/S3 public URL + endpoint are added automatically when object storage is on. |
+| `COSWAIFUS_OG_RATE_MAX`  | `60`        | Per-IP `/og/*` card requests per window. `COSWAIFUS_OG_RATE_WINDOW_SECONDS` (default `60`) sets the window. |
+| `COSWAIFUS_STORAGE_DRIVER` | unset     | `local` (default), `r2` or `s3`. When `r2`/`s3`, photo originals and `sm`/`md`/`lg` variants live in the object bucket and are served from `R2_PUBLIC_URL` / `S3_PUBLIC_URL`. Config comes from `R2_*`/`S3_*` env vars or `<storage>/r2.json` (`COSWAIFUS_R2_CONFIG` overrides the path); env wins. See `docs/R2.md`. |
+| `COSWAIFUS_DATA_DRIVER` | unset     | `local` (default) or `supabase`. When `supabase`, the catalog metadata is served from a PostgREST endpoint via `COSWAIFUS_SUPABASE_URL` + `COSWAIFUS_SUPABASE_SERVICE_ROLE_KEY` (legacy `UMBRA_SUPABASE_*`/`SUPABASE_*`, or `<storage>/supabase.json`) and the schema is in project `coswives` (ref `znqnfoemlowgrmwaomyi`). See `docs/SUPABASE.md`. |
 
 Admin auth is always required. Secrets are never hardcoded; set
-`UMBRA_ADMIN_PASSWORD` for production:
+`COSWAIFUS_ADMIN_PASSWORD` for production:
 
 ```bash
-UMBRA_ADMIN_PASSWORD="$(openssl rand -base64 24)" npm start
+COSWAIFUS_ADMIN_PASSWORD="$(openssl rand -base64 24)" npm start
 ```
 
 If no password/token env is set, the server generates one on first boot, writes
-it to `<UMBRA_STORAGE_DIR>/admin-password.txt` (`0600`) and logs only that path.
+it to `<COSWAIFUS_STORAGE_DIR>/admin-password.txt` (`0600`) and logs only that path.
 The file is preserved across restarts, backups and restores.
 
 ### Scripts
@@ -119,7 +146,8 @@ The file is preserved across restarts, backups and restores.
 
 The first visit to any public route shows a blocking full-screen age gate before
 the archive is reachable. Confirming writes
-`localStorage["umbra:archive:age-ok"]` = `{"ok":true,"at":"<ISO date>"}`; later
+`localStorage["coswaifus:archive:age-ok"]` = `{"ok":true,"at":"<ISO date>"}` (legacy
+`umbra:archive:age-ok` is read and migrated automatically); later
 visits and reloads skip the gate. Declining (or Escape) clears the key and sends
 the visitor to `https://www.google.com`. The gate is mounted once in `App.tsx`
 and re-evaluates on route changes, so a confirmation in another tab propagates
@@ -139,12 +167,12 @@ through the browser `storage` event.
   start from a blocked state.
 
 ```
-localStorage["umbra:archive:age-ok"] = {"ok":true,"at":"2026-12-27T15:30:29.536Z"}
+localStorage["coswaifus:archive:age-ok"] = {"ok":true,"at":"2026-12-27T15:30:29.536Z"}
 ```
 
 ## Storage layout
 
-Everything under `UMBRA_STORAGE_DIR` is gitignored except the tracked
+Everything under `COSWAIFUS_STORAGE_DIR` is gitignored except the tracked
 placeholder `storage/.gitkeep`:
 
 ```
@@ -202,7 +230,7 @@ storage/
   all other types are rejected). Each file is sniffed by magic bytes; when a
   specific image MIME type is declared it must match the sniffed type, while a
   missing/generic `application/octet-stream` type is accepted only if the bytes
-  are a supported raster image. Max 25 MB per file (`UMBRA_MAX_FILE_MB`), max
+  are a supported raster image. Max 25 MB per file (`COSWAIFUS_MAX_FILE_MB`), max
   40 files per request. Sharp records oriented `width`/`height` (falling back
   to magic-byte dimensions) and original `bytes`; optional `dominantColor` is a
   best-effort `#rrggbb` average.
@@ -213,20 +241,20 @@ storage/
   under `/api`, plus `GET /api/backup`, `GET/POST /api/backups*` and
   `POST /api/restore`. Public catalog/work/collection reads, `/api/health`,
   `/api/admin/session`, `/api/admin/login` and `/media` stay public.
-- Password precedence: non-empty `UMBRA_ADMIN_PASSWORD`, then non-empty
-  `UMBRA_ADMIN_TOKEN` (legacy compatibility), then
-  `<UMBRA_STORAGE_DIR>/admin-password.txt`. If the file is missing or empty, a
+- Password precedence: non-empty `COSWAIFUS_ADMIN_PASSWORD`, then non-empty
+  `COSWAIFUS_ADMIN_TOKEN` (legacy compatibility), then
+  `<COSWAIFUS_STORAGE_DIR>/admin-password.txt`. If the file is missing or empty, a
   24-character random password is generated and written with mode `0600`.
 - `POST /api/admin/login` with `{ "password": "...", "remember": false }` sets
-  the `umbra_admin` cookie: `HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` on
+  the `coswaifus_admin` cookie: `HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` on
   HTTPS (including `x-forwarded-proto: https`), `Max-Age` 12 hours by default
   or 7 days with `remember: true`. Sessions are HMAC-SHA256 signed, include a
   per-session nonce and a password fingerprint, and use a persistent secret at
-  `<UMBRA_STORAGE_DIR>/.session-secret` (`0600`), so sessions survive restarts
+  `<COSWAIFUS_STORAGE_DIR>/.session-secret` (`0600`), so sessions survive restarts
   but not password rotation or logout.
 - Every unsafe cookie-authenticated request must send the synchronizer token
   from `GET /api/admin/session` (or the login response) in the
-  `x-umbra-csrf` header. Missing/wrong tokens return
+  `x-coswaifus-csrf` header. Missing/wrong tokens return
   `403 { "error": { "code": "csrf_required", ... } }`. Bearer /
   `x-admin-token` API clients are exempt from CSRF; send the active password
   (or legacy token) in `Authorization: Bearer <secret>`.
@@ -336,7 +364,7 @@ admin auth too; other reads and `/media` stay public.
 | Method   | Path                                  | Body / params                                   | Success | Notes |
 | -------- | ------------------------------------- | ----------------------------------------------- | ------- | ----- |
 | `GET`    | `/api/health`                         | –                                               | `200 {ok:true}` | Liveness |
-| `POST`   | `/api/admin/login`                    | `{password, remember?}`                         | `200 {authenticated:true, csrfToken, expiresAt, remember, method:"cookie"}` | Sets the signed `umbra_admin` cookie; 401 on bad password; 429 rate limit after 5 failures per IP per 15 min |
+| `POST`   | `/api/admin/login`                    | `{password, remember?}`                         | `200 {authenticated:true, csrfToken, expiresAt, remember, method:"cookie"}` | Sets the signed `coswaifus_admin` cookie; 401 on bad password; 429 rate limit after 5 failures per IP per 15 min |
 | `GET`    | `/api/admin/session`                  | –                                               | `200 {authenticated:false}` or `{authenticated:true, csrfToken, expiresAt, remember, method}` | Cookie or Bearer/token session probe; also returns the CSRF token for cookie mutations |
 | `POST`   | `/api/admin/logout`                   | –                                               | `200 {ok:true}` | Requires CSRF when a valid cookie session is present; revokes the session nonce and clears the cookie (invalid cookies still clear) |
 | `GET`    | `/api/catalog`                        | –                                               | `200 Catalog` | Full derived catalog for public pages |
@@ -353,8 +381,8 @@ admin auth too; other reads and `/media` stay public.
 | `PATCH`  | `/api/collections/:slug`              | any of `{title, creator, tiers, description, tags, coverPhotoId}` | `200 Collection` | Slug is immutable |
 | `DELETE` | `/api/collections/:slug`              | –                                               | `200 {ok:true,slug}` | Works in it are kept and get `collectionSlug: null` |
 | `GET`/`HEAD` | `/media/:file`                    | –                                               | `200` image bytes | Originals + variants; safe filename check; `404 media_not_found`; immutable cache header |
-| `GET`    | `/api/backup`                         | – (admin auth required) | `200 application/zip` | Streams ZIP of `catalog.json` + referenced `media/` originals/variants; `Content-Disposition: attachment; filename="umbra-backup-<UTC timestamp>.zip"` |
-| `POST`   | `/api/restore`                        | multipart, field `backup` (one `.zip`, max `UMBRA_MAX_BACKUP_MB`; admin auth required) | `200 RestoreSummary` | Validates ZIP + catalog, stages under storage, swaps catalog/media with rollback, regenerates missing variants |
+| `GET`    | `/api/backup`                         | – (admin auth required) | `200 application/zip` | Streams ZIP of `catalog.json` + referenced `media/` originals/variants; `Content-Disposition: attachment; filename="coswaifus-backup-<UTC timestamp>.zip"` |
+| `POST`   | `/api/restore`                        | multipart, field `backup` (one `.zip`, max `COSWAIFUS_MAX_BACKUP_MB`; admin auth required) | `200 RestoreSummary` | Validates ZIP + catalog, stages under storage, swaps catalog/media with rollback, regenerates missing variants |
 
 `setCover` is simply `PATCH /api/works/:id` with `{ "coverPhotoId": "<photoId>" }`.
 
@@ -401,8 +429,8 @@ admin auth too; other reads and `/media` stay public.
 
 ```bash
 # API clients authenticate with the active admin password (or legacy token).
-# The Studio uses the signed cookie + x-umbra-csrf header instead.
-AUTH="Authorization: Bearer $UMBRA_ADMIN_PASSWORD"
+# The Studio uses the signed cookie + x-coswaifus-csrf header instead.
+AUTH="Authorization: Bearer $COSWAIFUS_ADMIN_PASSWORD"
 
 # Create a work
 curl -s -X POST http://localhost:5173/api/works \
@@ -449,7 +477,7 @@ client methods).
 ### Backup — `GET /api/backup`
 
 - Streams `Content-Type: application/zip` with
-  `Content-Disposition: attachment; filename="umbra-backup-<timestamp>.zip"`
+  `Content-Disposition: attachment; filename="coswaifus-backup-<timestamp>.zip"`
   (timestamp is UTC compact ISO, e.g. `20261227T155929Z`).
 - Contains only `catalog.json` at the archive root and referenced
   `media/<original>` + `media/<uuid>-{sm|md|lg}.webp` entries. Temp/partial
@@ -466,7 +494,7 @@ client methods).
 ### Restore — `POST /api/restore`
 
 - Multipart field `backup` with exactly one `.zip` file. Default upload limit
-  is 500 MB (`UMBRA_MAX_BACKUP_MB`); oversize uploads return `413
+  is 500 MB (`COSWAIFUS_MAX_BACKUP_MB`); oversize uploads return `413
   backup_too_large`.
 - Validation before touching live storage:
   - ZIP magic bytes and readable central directory; at most 20,000 entries and
@@ -491,7 +519,7 @@ client methods).
   afterwards.
 - Missing variants are regenerated for restored photos (`ensureVariants`).
 - **Auth**: requires admin auth (checked before reading the multipart body):
-  Bearer / `x-admin-token` for API clients or session cookie + `x-umbra-csrf`
+  Bearer / `x-admin-token` for API clients or session cookie + `x-coswaifus-csrf`
   for the Studio. The restore swap preserves auth files such as
   `admin-password.txt` and `.session-secret`.
 
@@ -515,13 +543,13 @@ Response (`RestoreSummary`):
 archive, `generatedVariants` = variants (re)generated after restore.
 
 ```bash
-# Download a backup (API clients: add -H "Authorization: Bearer $UMBRA_ADMIN_PASSWORD")
+# Download a backup (API clients: add -H "Authorization: Bearer $COSWAIFUS_ADMIN_PASSWORD")
 curl -f -OJ http://localhost:5173/api/backup
 
 # Restore a backup (this replaces the catalog and media after validation)
-curl -f -X POST -H "Authorization: Bearer $UMBRA_ADMIN_PASSWORD" \
+curl -f -X POST -H "Authorization: Bearer $COSWAIFUS_ADMIN_PASSWORD" \
   http://localhost:5173/api/restore \
-  -F 'backup=@umbra-backup-20261227T155929Z.zip'
+  -F 'backup=@coswaifus-backup-20261227T155929Z.zip'
 ```
 
 There is no automatic rolling local snapshot: call `GET /api/backup` (or use
@@ -555,7 +583,7 @@ rollback copies only for the duration of the swap.
   types. Backup/restore client:
   `backupUrl()` → `/api/backup`;
   `downloadBackup({ save?, signal? })` → fetches the ZIP with the session cookie
-  and CSRF header, saves `umbra-backup-<timestamp>.zip` by default and returns
+  and CSRF header, saves `coswaifus-backup-<timestamp>.zip` by default and returns
   `{ blob, filename, bytes }`;
   `restoreBackup(file, { onProgress?, signal? })` → XHR multipart upload
   (field `backup`) to `/api/restore`, resolves with `RestoreSummary` and calls
@@ -564,7 +592,7 @@ rollback copies only for the duration of the swap.
   types re-exported from `archiveData`. Every mutation calls
   `notifyCatalogChanged` internally so mounted pages update. Admin cookie
   sessions send `credentials: "include"`; unsafe JSON requests, XHR uploads and
-  backup/restore add the in-memory `x-umbra-csrf` header (never persisted to
+  backup/restore add the in-memory `x-coswaifus-csrf` header (never persisted to
   storage). `ArchiveApiError` exposes `status`, `code`, `message` and
   `retryAfter` (seconds) for rate-limit UI.
 - `src/archive/ArchiveBits.tsx` exports `CoverImage`, `workCoverUrl`,
@@ -672,12 +700,12 @@ Home reads `?q=` (search), `?tier=` (innocent | lewd | sinful), `?sort=`
 
 Favorites and the demo session (no real accounts) live in `localStorage`:
 
-- `umbra:archive:favorites` — saved work/collection ids
-- `umbra:archive:session` — the demo user `{ email, name }`
-- `umbra:archive:catalog` — optional offline catalog override used by tests and
+- `coswaifus:archive:favorites` — saved work/collection ids
+- `coswaifus:archive:session` — the demo user `{ email, name }`
+- `coswaifus:archive:catalog` — optional offline catalog override used by tests and
   fixture runs (the live catalog from `/api/catalog` always wins once it
   responds, and the override is never written by the app itself)
-- `umbra:archive:catalog:rev` — internal revision tick used to sync tabs
+- `coswaifus:archive:catalog:rev` — internal revision tick used to sync tabs
 
 Admin auth state is not in `localStorage` or `sessionStorage`: the Studio uses
 an `HttpOnly` session cookie plus an in-memory CSRF token, and the password is
@@ -733,7 +761,7 @@ umbra-archive/
 │   │   ├── archiveStore.ts      # favorites/session/catalog store (API + fallback)
 │   │   └── archiveApi.ts        # typed API client for the Studio
 │   ├── styles/
-│   │   ├── archive.css          # scoped .umbra design system
+│   │   ├── archive.css          # scoped .coswaifus design system
 │   │   ├── archive-detail.css   # detail/secondary pages
 │   │   ├── archive-taxonomy.css # taxonomy profiles (ut- prefix)
 │   │   ├── archive-studio.css   # Studio desk (us- prefix)
@@ -760,8 +788,8 @@ focus with the reordered/deleted photo. Verified with no horizontal overflow at
 ## Limitations / caveats
 
 - Single-process catalog: one node owns the catalog file. Originals/variants
-  can live in R2/S3 (`UMBRA_STORAGE_DRIVER=r2|s3`, see `docs/R2.md`), and
-  automatic snapshots run on a schedule (`UMBRA_BACKUP_*`, see
+  can live in R2/S3 (`COSWAIFUS_STORAGE_DRIVER=r2|s3`, see `docs/R2.md`), and
+  automatic snapshots run on a schedule (`COSWAIFUS_BACKUP_*`, see
   `docs/BACKUP.md`), but there is no multi-instance catalog sharing. Restores
   validate and swap locally with rollback; an interrupted restore is detected
   and rolled back on the next boot (`.restore-in-progress.json` marker).
@@ -776,8 +804,8 @@ focus with the reordered/deleted photo. Verified with no horizontal overflow at
   indicator; not keyboard-operable by nature) and the accessible up/down
   buttons, which move focus with the reordered/deleted photo.
 - Admin auth is a single shared password, not user accounts. The password is
-  read once from `UMBRA_ADMIN_PASSWORD` / `UMBRA_ADMIN_TOKEN` /
-  `<UMBRA_STORAGE_DIR>/admin-password.txt` (generated when missing, mode
+  read once from `COSWAIFUS_ADMIN_PASSWORD` / `COSWAIFUS_ADMIN_TOKEN` /
+  `<COSWAIFUS_STORAGE_DIR>/admin-password.txt` (generated when missing, mode
   `0600`); sessions are HMAC-signed cookies with a persistent secret, so they
   survive restarts but are revoked by logout and by password rotation.
 - Sessions are per-process plus a persistent signing secret, and the login rate

@@ -1,7 +1,7 @@
 /*
  * Coswaifus Archive storage layer.
  *
- * Owns everything that touches UMBRA_STORAGE_DIR:
+ * Owns everything that touches COSWAIFUS_STORAGE_DIR (legacy UMBRA_STORAGE_DIR):
  *
  *   catalog.json   persisted { version, updatedAt, works, collections }
  *   media/         uploaded image originals + generated WebP variants

@@ -123,7 +123,7 @@ export function LockIcon({ className }: IconProps) {
   );
 }
 
-export function UmbraMark({ className }: IconProps) {
+export function CoswaifusMark({ className }: IconProps) {
   return (
     <svg
       className={className}
@@ -137,6 +137,9 @@ export function UmbraMark({ className }: IconProps) {
     </svg>
   );
 }
+
+/* Legacy alias kept for external imports after the Umbra → Coswaifus rename. */
+export const UmbraMark = CoswaifusMark;
 
 export function StarIcon({ className, filled }: IconProps & { filled?: boolean }) {
   return (

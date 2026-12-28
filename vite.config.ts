@@ -9,7 +9,7 @@ import react from "@vitejs/plugin-react";
  * side by side. `strictPort` is off so Vite falls forward to the next free
  * port instead of failing when 5173 is already taken.
  */
-const apiTarget = `http://127.0.0.1:${process.env.UMBRA_API_PORT || 8787}`;
+const apiTarget = `http://127.0.0.1:${process.env.COSWAIFUS_API_PORT || process.env.UMBRA_API_PORT || 8787}`;
 
 export default defineConfig({
   plugins: [react()],

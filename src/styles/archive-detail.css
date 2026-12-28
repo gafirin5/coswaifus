@@ -1,6 +1,6 @@
 /* ==========================================================================
    Coswaifus Archive - detail & secondary pages (collection viewer, favorites, login)
-   Scoped under .umbra with an `ud-` prefix so it never touches the home page
+   Scoped under .coswaifus (legacy .umbra) with an `ud-` prefix so it never touches the home page
    or the shared archive.css. Reuses the shared tokens
    and atoms from archive.css (--u-*, .u-cover, .u-tier, .u-btn, .u-link ...)
    and layers the reference visual language on top: accent-bar section headers,

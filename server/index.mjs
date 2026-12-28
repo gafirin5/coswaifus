@@ -3,23 +3,24 @@
  *
  * One Express process serves:
  *   - /api/*    JSON API (multipart uploads on POST /api/works/:id/photos)
- *   - /media/*  uploaded images from UMBRA_STORAGE_DIR/media
+ *   - /media/*  uploaded images from COSWAIFUS_STORAGE_DIR/media (legacy UMBRA_STORAGE_DIR)
  *   - /*        built SPA from dist/ (production), with history fallback
  *
- * Env:
- *   PORT                 listen port (default 5173)
- *   UMBRA_STORAGE_DIR    catalog + media directory (default ./storage)
- *   UMBRA_ADMIN_PASSWORD admin password (recommended; min length not enforced)
- *   UMBRA_ADMIN_TOKEN    legacy fallback for UMBRA_ADMIN_PASSWORD (bearer/API use)
- *   UMBRA_*              generate storage/admin-password.txt when neither is set
- *   UMBRA_MAX_FILE_MB    per-file upload limit (default 25)
- *   UMBRA_DIST_DIR       built SPA directory (default ./dist)
- *   UMBRA_DATA_DRIVER   local (default) | supabase; supabase talks to a PostgREST endpoint via
- *                        SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (or <UMBRA_STORAGE_DIR>/supabase.json)
- *   UMBRA_BACKUP_*       automatic snapshot scheduler (see server/backup-scheduler.mjs)
- *   UMBRA_STORAGE_DRIVER local (default) | r2 | s3; r2/s3 (or R2 or S3 creds,
- *                        or <storage>/r2.json) keeps originals + variants in an
- *                        object bucket and serves them from R2_PUBLIC_URL
+ * Env (canonical COSWAIFUS_* names; legacy UMBRA_* names keep working):
+ *   PORT                    listen port (default 5173)
+ *   COSWAIFUS_STORAGE_DIR   catalog + media directory (default ./storage)
+ *   COSWAIFUS_ADMIN_PASSWORD admin password (recommended; min length not enforced)
+ *   COSWAIFUS_ADMIN_TOKEN   legacy fallback for COSWAIFUS_ADMIN_PASSWORD (bearer/API use)
+ *   COSWAIFUS_*             generate storage/admin-password.txt when neither is set
+ *   COSWAIFUS_MAX_FILE_MB   per-file upload limit (default 25)
+ *   COSWAIFUS_DIST_DIR      built SPA directory (default ./dist)
+ *   COSWAIFUS_DATA_DRIVER   local (default) | supabase; supabase talks to a PostgREST endpoint via
+ *                           COSWAIFUS_SUPABASE_URL and COSWAIFUS_SUPABASE_SERVICE_ROLE_KEY
+ *                           (or <COSWAIFUS_STORAGE_DIR>/supabase.json)
+ *   COSWAIFUS_BACKUP_*      automatic snapshot scheduler (see server/backup-scheduler.mjs)
+ *   COSWAIFUS_STORAGE_DRIVER local (default) | r2 | s3; r2/s3 (or R2 or S3 creds,
+ *                           or <storage>/r2.json) keeps originals + variants in an
+ *                           object bucket and serves them from COSWAIFUS_R2_PUBLIC_URL / R2_PUBLIC_URL
  */
 import express from "express";
 import multer from "multer";
@@ -39,7 +40,8 @@ import {
 import { loadDataDriver, loadSupabaseConfig, createSupabaseStore, SupabaseConfigError } from "./supabase-store.mjs";
 import { createSeoRouter } from "./seo.mjs";
 import { AUTO_BACKUP_FILE_RE, createBackupScheduler, OFFSITE_PREFIX_DEFAULT } from "./backup-scheduler.mjs";
-import { CSRF_HEADER, SESSION_COOKIE, createAdminAuth } from "./auth.mjs";
+import { LEGACY_SESSION_COOKIE, SESSION_COOKIE, createAdminAuth } from "./auth.mjs";
+import { readEnv } from "./env.mjs";
 import {
   createMediaSecurityHeaders,
   createSecurityHeaders,
@@ -50,12 +52,12 @@ import {
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 5173);
-const STORAGE_DIR = path.resolve(ROOT, process.env.UMBRA_STORAGE_DIR || "storage");
-const DIST_DIR = path.resolve(ROOT, process.env.UMBRA_DIST_DIR || "dist");
-const parsedMaxFileMb = Number(process.env.UMBRA_MAX_FILE_MB ?? 25);
+const STORAGE_DIR = path.resolve(ROOT, readEnv(process.env, "STORAGE_DIR") || "storage");
+const DIST_DIR = path.resolve(ROOT, readEnv(process.env, "DIST_DIR") || "dist");
+const parsedMaxFileMb = Number(readEnv(process.env, "MAX_FILE_MB") ?? 25);
 const MAX_FILE_MB = Number.isFinite(parsedMaxFileMb) && parsedMaxFileMb > 0 ? parsedMaxFileMb : 25;
 const MAX_FILE_BYTES = MAX_FILE_MB * 1024 * 1024;
-const parsedMaxBackupMb = Number(process.env.UMBRA_MAX_BACKUP_MB ?? 500);
+const parsedMaxBackupMb = Number(readEnv(process.env, "MAX_BACKUP_MB") ?? 500);
 const MAX_BACKUP_MB = Number.isFinite(parsedMaxBackupMb) && parsedMaxBackupMb > 0 ? parsedMaxBackupMb : 500;
 const MAX_BACKUP_BYTES = Math.max(1, Math.floor(MAX_BACKUP_MB * 1024 * 1024));
 const MAX_FILES_PER_UPLOAD = 40;
@@ -408,7 +410,7 @@ function requireAdmin(req, _res, next) {
   const auth = authenticateAdmin(req);
   if (!auth) return next(new ApiError(401, "unauthorized", "Admin authentication required"));
   if (auth.method === "cookie" && !SAFE_METHODS.has(req.method)) {
-    const supplied = req.get(CSRF_HEADER) || "";
+    const supplied = adminAuth.getProvidedCsrfToken(req);
     if (!adminAuth.verifyCsrf(auth.payload, supplied)) {
       return next(new ApiError(403, "csrf_required", "Missing or invalid CSRF token"));
     }
@@ -490,7 +492,7 @@ app.disable("x-powered-by");
 /*
  * Trust exactly one proxy hop by default so req.ip / req.secure come from the
  * platform proxy, not from client-supplied X-Forwarded-* headers. Override with
- * UMBRA_TRUST_PROXY (a hop count, "loopback"/"uniquelocal"/subnet list, or
+ * COSWAIFUS_TRUST_PROXY (legacy UMBRA_TRUST_PROXY; a hop count, "loopback"/"uniquelocal"/subnet list, or
  * "false" to disable).
  */
 app.set("trust proxy", SECURITY.trustProxy);
@@ -507,6 +509,21 @@ const api = express.Router();
 api.use(express.json({ limit: "1mb", strict: true }));
 api.use((_req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
+  next();
+});
+api.use((req, res, next) => {
+  const detail = adminAuth.getCookieSessionDetail(req);
+  if (detail && detail.legacy) {
+    const options = adminAuth.cookieOptions({
+      secure: adminAuth.isSecureRequest(req),
+      remember: Boolean(detail.payload.remember),
+    });
+    res.cookie(SESSION_COOKIE, detail.token, options);
+    res.clearCookie(
+      LEGACY_SESSION_COOKIE,
+      adminAuth.clearCookieOptions({ secure: adminAuth.isSecureRequest(req) }),
+    );
+  }
   next();
 });
 
@@ -592,16 +609,15 @@ api.post(
   ah(async (req, res) => {
     const payload = adminAuth.getCookieSession(req);
     if (payload) {
-      const supplied = req.get(CSRF_HEADER) || "";
+      const supplied = adminAuth.getProvidedCsrfToken(req);
       if (!adminAuth.verifyCsrf(payload, supplied)) {
         throw new ApiError(403, "csrf_required", "Missing or invalid CSRF token");
       }
       adminAuth.revokeSession(payload);
     }
-    res.clearCookie(
-      SESSION_COOKIE,
-      adminAuth.clearCookieOptions({ secure: adminAuth.isSecureRequest(req) }),
-    );
+    const clearOptions = adminAuth.clearCookieOptions({ secure: adminAuth.isSecureRequest(req) });
+    res.clearCookie(SESSION_COOKIE, clearOptions);
+    res.clearCookie(LEGACY_SESSION_COOKIE, clearOptions);
     res.json({ ok: true });
   }),
 );
@@ -1111,7 +1127,7 @@ api.post(
       result = await backupScheduler.createSnapshot({ reason: "manual", force: true });
     } catch (err) {
       const message = err && err.message ? err.message : "Could not create backup";
-      console.error(`[umbra-backup] manual snapshot failed: ${message}`);
+      console.error(`[coswaifus-backup] manual snapshot failed: ${message}`);
       throw new ApiError(500, "backup_failed", message);
     }
     res.status(201).json({ backup: result.backup, backups: result.backups });

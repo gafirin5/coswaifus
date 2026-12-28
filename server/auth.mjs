@@ -1,22 +1,28 @@
 /*
  * Admin authentication for Coswaifus Archive.
  *
- * - Password comes from UMBRA_ADMIN_PASSWORD, legacy UMBRA_ADMIN_TOKEN, or a
- *   generated passphrase persisted at <storage>/admin-password.txt (0600).
- * - Sessions are signed, expiring HMAC cookies (`umbra_admin`) with an
- *   HttpOnly / SameSite=Lax cookie. A password fingerprint invalidates old
- *   sessions when the password changes.
+ * - Password comes from COSWAIFUS_ADMIN_PASSWORD (legacy UMBRA_ADMIN_PASSWORD),
+ *   legacy COSWAIFUS_ADMIN_TOKEN/UMBRA_ADMIN_TOKEN, or a generated passphrase
+ *   persisted at <storage>/admin-password.txt (0600).
+ * - Sessions are signed, expiring HMAC cookies (`coswaifus_admin`) with an
+ *   HttpOnly / SameSite=Lax cookie. The legacy `umbra_admin` cookie is still
+ *   accepted and migrated. A password fingerprint invalidates old sessions
+ *   when the password changes.
  * - CSRF for cookie-authenticated mutations uses a per-session synchronizer
- *   token (`x-umbra-csrf`) delivered by GET /api/admin/session.
+ *   token (`x-coswaifus-csrf`, legacy `x-umbra-csrf`) delivered by
+ *   GET /api/admin/session.
  * - Failed logins are rate-limited per IP in memory (5 failures / 15 min).
  * - Logout revokes the session nonce for the lifetime of the server process.
  */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { readEnvEntry } from "./env.mjs";
 
-export const SESSION_COOKIE = "umbra_admin";
-export const CSRF_HEADER = "x-umbra-csrf";
+export const SESSION_COOKIE = "coswaifus_admin";
+export const LEGACY_SESSION_COOKIE = "umbra_admin";
+export const CSRF_HEADER = "x-coswaifus-csrf";
+export const LEGACY_CSRF_HEADER = "x-umbra-csrf";
 export const PASSWORD_FILENAME = "admin-password.txt";
 export const SESSION_SECRET_FILENAME = ".session-secret";
 
@@ -130,9 +136,10 @@ export async function createAdminAuth({
   const passwordFile = path.join(storageDir, PASSWORD_FILENAME);
   const sessionSecretFile = path.join(storageDir, SESSION_SECRET_FILENAME);
 
-  const envPassword =
-    typeof env.UMBRA_ADMIN_PASSWORD === "string" ? env.UMBRA_ADMIN_PASSWORD.trim() : "";
-  const envToken = typeof env.UMBRA_ADMIN_TOKEN === "string" ? env.UMBRA_ADMIN_TOKEN.trim() : "";
+  const envPasswordEntry = readEnvEntry(env, "ADMIN_PASSWORD");
+  const envTokenEntry = readEnvEntry(env, "ADMIN_TOKEN");
+  const envPassword = typeof envPasswordEntry.value === "string" ? envPasswordEntry.value.trim() : "";
+  const envToken = typeof envTokenEntry.value === "string" ? envTokenEntry.value.trim() : "";
 
   let password;
   let passwordSource;
@@ -141,11 +148,11 @@ export async function createAdminAuth({
   if (envPassword) {
     password = envPassword;
     passwordSource = "env-password";
-    log.info("[coswaifus-auth] admin password loaded from UMBRA_ADMIN_PASSWORD");
+    log.info(`[coswaifus-auth] admin password loaded from ${envPasswordEntry.key}`);
   } else if (envToken) {
     password = envToken;
     passwordSource = "env-token";
-    log.info("[coswaifus-auth] admin password loaded from UMBRA_ADMIN_TOKEN");
+    log.info(`[coswaifus-auth] admin password loaded from ${envTokenEntry.key}`);
   } else {
     const loaded = await loadOrCreatePasswordFile(passwordFile);
     password = loaded.password;
@@ -264,16 +271,42 @@ export async function createAdminAuth({
     return payload;
   }
 
-  function getCookieSession(req) {
+  function readCookieToken(req) {
     const header =
       req && typeof req.get === "function"
         ? req.get("cookie")
         : req && req.headers
           ? req.headers.cookie
           : "";
-    const token = parseCookies(header)[SESSION_COOKIE];
-    if (!token) return null;
-    return verifySessionToken(token);
+    const cookies = parseCookies(header);
+    if (cookies[SESSION_COOKIE]) {
+      return { token: cookies[SESSION_COOKIE], cookieName: SESSION_COOKIE, legacy: false };
+    }
+    if (cookies[LEGACY_SESSION_COOKIE]) {
+      return { token: cookies[LEGACY_SESSION_COOKIE], cookieName: LEGACY_SESSION_COOKIE, legacy: true };
+    }
+    return null;
+  }
+
+  function getCookieSessionDetail(req) {
+    const entry = readCookieToken(req);
+    if (!entry) return null;
+    const payload = verifySessionToken(entry.token);
+    if (!payload) return null;
+    return { payload, token: entry.token, cookieName: entry.cookieName, legacy: entry.legacy };
+  }
+
+  function getCookieSession(req) {
+    const detail = getCookieSessionDetail(req);
+    return detail ? detail.payload : null;
+  }
+
+  function getProvidedCsrfToken(req) {
+    if (!req || typeof req.get !== "function") return "";
+    const canonical = req.get(CSRF_HEADER);
+    if (typeof canonical === "string" && canonical) return canonical;
+    const legacy = req.get(LEGACY_CSRF_HEADER);
+    return typeof legacy === "string" ? legacy : "";
   }
 
   function revokeSession(payload) {
@@ -326,6 +359,8 @@ export async function createAdminAuth({
     createSession,
     verifySessionToken,
     getCookieSession,
+    getCookieSessionDetail,
+    getProvidedCsrfToken,
     csrfTokenFor,
     verifyCsrf,
     revokeSession,

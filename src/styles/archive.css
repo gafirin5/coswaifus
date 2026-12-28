@@ -1,6 +1,7 @@
 /* ==========================================================================
    Coswaifus Archive - an empty-state gallery shell
-   Standalone app styles. Everything is scoped under .umbra so the shell can be
+   Standalone app styles. Everything is scoped under .coswaifus (with the
+   legacy .umbra root class also supported) so the shell can be
    dropped onto any host page without leaking onto the rest of the document.
    ========================================================================== */
 
@@ -25,7 +26,7 @@
     U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
-.umbra {
+:is(.coswaifus, .umbra) {
   color-scheme: dark;
   /* Reference palette: near-black base, two-step surfaces, hot-pink accent. */
   --u-bg: #1a1b1e;
@@ -104,53 +105,53 @@
   caret-color: var(--u-accent);
 }
 
-.umbra ::selection {
+:is(.coswaifus, .umbra) ::selection {
   background: var(--u-accent);
   color: var(--u-ink);
 }
-.umbra ::-webkit-scrollbar {
+:is(.coswaifus, .umbra) ::-webkit-scrollbar {
   width: 10px;
   height: 10px;
 }
-.umbra ::-webkit-scrollbar-thumb {
+:is(.coswaifus, .umbra) ::-webkit-scrollbar-thumb {
   background: var(--u-panel-2);
   border: 2px solid var(--u-bg);
   border-radius: 99px;
 }
-.umbra ::-webkit-scrollbar-thumb:hover {
+:is(.coswaifus, .umbra) ::-webkit-scrollbar-thumb:hover {
   background: #3a3b42;
 }
 
-.umbra * {
+:is(.coswaifus, .umbra) * {
   scrollbar-color: var(--u-line-2) transparent;
   scrollbar-width: thin;
 }
 
-.umbra [id] {
+:is(.coswaifus, .umbra) [id] {
   scroll-margin-top: calc(var(--u-header-h) + 1rem);
 }
 
-.umbra :focus-visible {
+:is(.coswaifus, .umbra) :focus-visible {
   outline: 2px solid var(--u-accent);
   outline-offset: 3px;
   border-radius: 1px;
 }
 
-.umbra h1,
-.umbra h2,
-.umbra h3,
-.umbra p,
-.umbra dl,
-.umbra dd,
-.umbra figure {
+:is(.coswaifus, .umbra) h1,
+:is(.coswaifus, .umbra) h2,
+:is(.coswaifus, .umbra) h3,
+:is(.coswaifus, .umbra) p,
+:is(.coswaifus, .umbra) dl,
+:is(.coswaifus, .umbra) dd,
+:is(.coswaifus, .umbra) figure {
   margin: 0;
 }
-.umbra p {
+:is(.coswaifus, .umbra) p {
   text-wrap: pretty;
 }
 
-.umbra ul,
-.umbra ol {
+:is(.coswaifus, .umbra) ul,
+:is(.coswaifus, .umbra) ol {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -1816,9 +1817,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .umbra *,
-  .umbra *::before,
-  .umbra *::after {
+  :is(.coswaifus, .umbra) *,
+  :is(.coswaifus, .umbra) *::before,
+  :is(.coswaifus, .umbra) *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
@@ -1942,7 +1943,7 @@
 }
 
 @media (max-width: 380px) {
-  .umbra {
+  :is(.coswaifus, .umbra) {
     --u-header-h: 187px;
   }
   .u-brand-mark {
@@ -3289,7 +3290,7 @@
 }
 
 @media (max-width: 720px) {
-  .umbra {
+  :is(.coswaifus, .umbra) {
     --u-header-h: 187px;
   }
   .u-header-inner {
@@ -3376,7 +3377,7 @@
 }
 
 /* keep the favorites count visible even when nav text labels collapse */
-.umbra .u-nav-link .u-badge-count {
+:is(.coswaifus, .umbra) .u-nav-link .u-badge-count {
   display: inline-grid;
 }
 
@@ -3388,9 +3389,9 @@
 }
 
 /* placeholder contrast: lift faint placeholders to >=4.5:1 on dark fields */
-.umbra .u-dir-search input::placeholder,
-.umbra .u-contact-form input::placeholder,
-.umbra .u-contact-form textarea::placeholder {
+:is(.coswaifus, .umbra) .u-dir-search input::placeholder,
+:is(.coswaifus, .umbra) .u-contact-form input::placeholder,
+:is(.coswaifus, .umbra) .u-contact-form textarea::placeholder {
   color: #aab2c0;
   opacity: 1;
 }

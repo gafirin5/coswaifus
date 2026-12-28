@@ -16,7 +16,7 @@ import {
   LogoutIcon,
   ShieldIcon,
   TagIcon,
-  UmbraMark,
+  CoswaifusMark,
 } from "./ArchiveIcons";
 import {
   ArchiveApiError,
@@ -2294,7 +2294,7 @@ function StudioDesk({ session, onLoggedOut }: { session: AdminSession; onLoggedO
               <section className="us-panel us-placeholder" aria-labelledby="us-placeholder-title">
                 <div className="us-placeholder-head">
                   <span className="us-placeholder-icon" aria-hidden="true">
-                    <UmbraMark />
+                    <CoswaifusMark />
                   </span>
                   <h2 id="us-placeholder-title">
                     {catalog.works.length === 0 ? "No works yet" : "Select a work to edit"}

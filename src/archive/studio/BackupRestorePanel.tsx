@@ -135,7 +135,7 @@ export default function BackupRestorePanel({
     if (!/\.zip$/i.test(file.name)) {
       setSelectedFile(null);
       setFileError(
-        "Choose a .zip backup archive, for example umbra-backup-20261227T155929Z.zip.",
+        "Choose a .zip backup archive, for example coswaifus-backup-20261227-155929Z.zip.",
       );
       input.value = "";
       return;

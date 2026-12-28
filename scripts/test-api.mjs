@@ -2,7 +2,7 @@
  * End-to-end API tests for Coswaifus Archive.
  *
  * Each test group spawns its own server (server/index.mjs) on a free ephemeral
- * port with a throwaway UMBRA_STORAGE_DIR, so the real ./storage directory and
+ * port with a throwaway COSWAIFUS_STORAGE_DIR, so the real ./storage directory and
  * any server already running on PORT=5173 are never touched.
  *
  * Run with:  node --test scripts/test-api.mjs
@@ -207,26 +207,29 @@ async function removeTempDir(dir) {
   await fs.rm(dir, { recursive: true, force: true });
 }
 
-async function startServer({ storage, env = {}, autoAuth = true, injectPassword = true } = {}) {
+async function startServer({ storage, env = {}, autoAuth = true, injectPassword = true, legacy = false } = {}) {
   const port = await freePort();
   const storageDir = storage ?? path.join(await makeTempDir(), "storage");
   const clean = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (!key.startsWith("UMBRA_") && key !== "PORT") clean[key] = value;
+    if (!key.startsWith("COSWAIFUS_") && !key.startsWith("UMBRA_") && key !== "PORT") clean[key] = value;
   }
+  const prefix = legacy ? "UMBRA" : "COSWAIFUS";
   const childEnv = {
     ...clean,
     PORT: String(port),
-    UMBRA_STORAGE_DIR: storageDir,
-    UMBRA_BACKUP_ENABLED: "0",
+    [`${prefix}_STORAGE_DIR`]: storageDir,
+    [`${prefix}_BACKUP_ENABLED`]: "0",
     ...env,
   };
-  const hasConfiguredPassword =
-    typeof childEnv.UMBRA_ADMIN_PASSWORD === "string" && childEnv.UMBRA_ADMIN_PASSWORD.trim().length > 0;
-  const hasConfiguredToken =
-    typeof childEnv.UMBRA_ADMIN_TOKEN === "string" && childEnv.UMBRA_ADMIN_TOKEN.trim().length > 0;
+  const hasConfiguredPassword = ["COSWAIFUS_ADMIN_PASSWORD", "UMBRA_ADMIN_PASSWORD"].some(
+    (key) => typeof childEnv[key] === "string" && childEnv[key].trim().length > 0,
+  );
+  const hasConfiguredToken = ["COSWAIFUS_ADMIN_TOKEN", "UMBRA_ADMIN_TOKEN"].some(
+    (key) => typeof childEnv[key] === "string" && childEnv[key].trim().length > 0,
+  );
   if (injectPassword && !hasConfiguredPassword && !hasConfiguredToken) {
-    childEnv.UMBRA_ADMIN_PASSWORD = TEST_ADMIN_PASSWORD;
+    childEnv[`${prefix}_ADMIN_PASSWORD`] = TEST_ADMIN_PASSWORD;
   }
   const child = spawn(process.execPath, ["server/index.mjs"], {
     cwd: REPO_ROOT,
@@ -294,7 +297,9 @@ async function startServer({ storage, env = {}, autoAuth = true, injectPassword 
 
   if (autoAuth) {
     const password =
+      (typeof childEnv.COSWAIFUS_ADMIN_PASSWORD === "string" && childEnv.COSWAIFUS_ADMIN_PASSWORD.trim()) ||
       (typeof childEnv.UMBRA_ADMIN_PASSWORD === "string" && childEnv.UMBRA_ADMIN_PASSWORD.trim()) ||
+      (typeof childEnv.COSWAIFUS_ADMIN_TOKEN === "string" && childEnv.COSWAIFUS_ADMIN_TOKEN.trim()) ||
       (typeof childEnv.UMBRA_ADMIN_TOKEN === "string" && childEnv.UMBRA_ADMIN_TOKEN.trim()) ||
       TEST_ADMIN_PASSWORD;
     const login = await loginAdmin(server, password);
@@ -319,7 +324,7 @@ function cookieFromResponse(res) {
     const pair = raw.split(";")[0];
     if (!pair) continue;
     const [name] = pair.split("=");
-    if (name === "umbra_admin") pairs.push(pair);
+    if (name === "coswaifus_admin" || name === "umbra_admin") pairs.push(pair);
   }
   return pairs.join("; ");
 }
@@ -348,8 +353,8 @@ async function api(server, method, urlPath, { body, headers = {}, anonymous = fa
     !lowerNames.has("cookie")
   ) {
     finalHeaders.cookie = server.cookie;
-    if (unsafe && server.csrf && !lowerNames.has("x-umbra-csrf")) {
-      finalHeaders["x-umbra-csrf"] = server.csrf;
+    if (unsafe && server.csrf && !lowerNames.has("x-coswaifus-csrf")) {
+      finalHeaders["x-coswaifus-csrf"] = server.csrf;
     }
   }
   let payload;
@@ -465,6 +470,80 @@ process.once("exit", () => {
   }
 });
 
+test("env: COSWAIFUS_* overrides UMBRA_* and legacy names still work", async (t) => {
+  const { readEnv } = await import("../server/env.mjs");
+  assert.equal(
+    readEnv({ COSWAIFUS_STORAGE_DIR: "/canonical", UMBRA_STORAGE_DIR: "/legacy" }, "STORAGE_DIR"),
+    "/canonical",
+  );
+  assert.equal(readEnv({ UMBRA_STORAGE_DIR: "/legacy" }, "STORAGE_DIR"), "/legacy");
+  assert.equal(readEnv({ COSWAIFUS_PUBLIC_URL: "https://canonical.test", UMBRA_PUBLIC_URL: "https://legacy.test", PUBLIC_URL: "https://generic.test" }, "PUBLIC_URL", ["PUBLIC_URL"]), "https://canonical.test");
+  assert.equal(readEnv({ UMBRA_PUBLIC_URL: "https://legacy.test", PUBLIC_URL: "https://generic.test" }, "PUBLIC_URL", ["PUBLIC_URL"]), "https://legacy.test");
+  assert.equal(readEnv({ PUBLIC_URL: "https://generic.test" }, "PUBLIC_URL", ["PUBLIC_URL"]), "https://generic.test");
+
+  const { resolveBackupConfig, AUTO_BACKUP_FILE_RE } = await import("../server/backup-scheduler.mjs");
+  const cfg = resolveBackupConfig({
+    env: {
+      COSWAIFUS_BACKUP_ENABLED: "0",
+      UMBRA_BACKUP_ENABLED: "1",
+      COSWAIFUS_BACKUP_KEEP: "3",
+      UMBRA_BACKUP_KEEP: "9",
+      COSWAIFUS_BACKUP_INTERVAL_HOURS: "6",
+    },
+    root: REPO_ROOT,
+    storageDir: "/tmp/coswaifus-test-storage",
+  });
+  assert.equal(cfg.enabled, false);
+  assert.equal(cfg.keep, 3);
+  assert.equal(cfg.intervalHours, 6);
+  const legacyCfg = resolveBackupConfig({
+    env: { UMBRA_BACKUP_ENABLED: "0", UMBRA_BACKUP_KEEP: "5" },
+    root: REPO_ROOT,
+    storageDir: "/tmp/coswaifus-test-storage",
+  });
+  assert.equal(legacyCfg.enabled, false);
+  assert.equal(legacyCfg.keep, 5);
+  assert.match("coswaifus-backup-20261227-161500.zip", AUTO_BACKUP_FILE_RE);
+  assert.match("umbra-backup-20261227-161500.zip", AUTO_BACKUP_FILE_RE);
+  assert.match("umbra-backup-20261227-161500-2.zip", AUTO_BACKUP_FILE_RE);
+  assert.doesNotMatch("other.zip", AUTO_BACKUP_FILE_RE);
+
+  await t.test("legacy UMBRA_* server env starts and authenticates", async () => {
+    const server = await startServer({ legacy: true });
+    try {
+      assert.equal((await api(server, "GET", "/api/health")).status, 200);
+      const created = await api(server, "POST", "/api/works", {
+        body: { title: "Legacy env work", creator: "Nyx", tier: "innocent" },
+      });
+      assert.equal(created.status, 201, created.text);
+      assert.ok((await listRoot(server)).includes("catalog.json"));
+      const login = await api(server, "POST", "/api/admin/login", {
+        body: { password: TEST_ADMIN_PASSWORD },
+        anonymous: true,
+      });
+      assert.equal(login.status, 200, login.text);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  await t.test("canonical COSWAIFUS_ADMIN_PASSWORD wins over UMBRA_ADMIN_PASSWORD", async () => {
+    const CANON = "canonical-admin-pass-11";
+    const LEGACY = "legacy-admin-pass-22";
+    const server = await startServer({
+      env: { COSWAIFUS_ADMIN_PASSWORD: CANON, UMBRA_ADMIN_PASSWORD: LEGACY },
+      autoAuth: false,
+    });
+    try {
+      assertApiError(await loginAdmin(server, LEGACY), 401, "invalid_credentials");
+      const ok = await loginAdmin(server, CANON);
+      assert.equal(ok.status, 200, ok.text);
+    } finally {
+      await server.stop();
+    }
+  });
+});
+
 /* ------------------------------------------------------------------ */
 /* Health, catalog, SPA fallback, unknown routes                      */
 /* ------------------------------------------------------------------ */
@@ -475,7 +554,7 @@ test("health, empty catalog, SPA fallback and unknown routes", async (t) => {
   await fs.mkdir(path.join(dist, "assets"), { recursive: true });
   await fs.writeFile(path.join(dist, "index.html"), indexHtml);
   await fs.writeFile(path.join(dist, "assets", "app-0123456789abcdef.js"), "console.log('asset');\n");
-  const server = await startServer({ env: { UMBRA_DIST_DIR: dist } });
+  const server = await startServer({ env: { COSWAIFUS_DIST_DIR: dist } });
   try {
     await t.test("GET /api/health", async () => {
       const res = await api(server, "GET", "/api/health");
@@ -538,7 +617,7 @@ test("health, empty catalog, SPA fallback and unknown routes", async (t) => {
     });
 
     await t.test("unbuilt frontend returns 503 for page routes only", async () => {
-      const bare = await startServer({ env: { UMBRA_DIST_DIR: path.join(dist, "does-not-exist") } });
+      const bare = await startServer({ env: { COSWAIFUS_DIST_DIR: path.join(dist, "does-not-exist") } });
       try {
         const home = await api(bare, "GET", "/");
         assert.equal(home.status, 503);
@@ -921,7 +1000,7 @@ test("uploads: formats, variants, limits and media serving", async (t) => {
         headers: {
           "content-type": "multipart/form-data; boundary=xyz",
           cookie: server.cookie,
-          "x-umbra-csrf": server.csrf,
+          "x-coswaifus-csrf": server.csrf,
         },
         body: "garbage",
       });
@@ -1130,7 +1209,7 @@ test("photos: cover, reorder and deletion clean up files on disk", async (t) => 
 /* ------------------------------------------------------------------ */
 
 test("size limits: oversized uploads and backups are rejected without leftovers", async () => {
-  const server = await startServer({ env: { UMBRA_MAX_FILE_MB: "0.5", UMBRA_MAX_BACKUP_MB: "0.05" } });
+  const server = await startServer({ env: { COSWAIFUS_MAX_FILE_MB: "0.5", COSWAIFUS_MAX_BACKUP_MB: "0.05" } });
   try {
     const fx = await fixtures();
     const work = await createWork(server);
@@ -1189,7 +1268,7 @@ test("backup and restore: round trip, variant regeneration and rejection of bad 
       const res = await api(server, "GET", "/api/backup");
       assert.equal(res.status, 200);
       assert.equal(res.headers.get("content-type"), "application/zip");
-      assert.match(String(res.headers.get("content-disposition")), /^attachment; filename="umbra-backup-\d{8}T\d{6}Z\.zip"$/);
+      assert.match(String(res.headers.get("content-disposition")), /^attachment; filename="coswaifus-backup-\d{8}T\d{6}Z\.zip"$/);
       assert.equal(res.headers.get("cache-control"), "no-store");
       assert.equal(res.buffer.subarray(0, 2).toString("ascii"), "PK");
       backupZip = res.buffer;
@@ -1416,7 +1495,7 @@ test("admin auth: generated password, session lifecycle and restart persistence"
       assert.equal(login.json.remember, false);
       assert.ok(login.csrfToken);
       const header = setCookieHeader(login);
-      assert.match(header, /umbra_admin=/);
+      assert.match(header, /coswaifus_admin=/);
       assert.match(header, /HttpOnly/i);
       assert.match(header, /SameSite=Lax/i);
       assert.match(header, /Path=\//i);
@@ -1441,6 +1520,33 @@ test("admin auth: generated password, session lifecycle and restart persistence"
       assert.deepEqual(anonymous.json, { authenticated: false });
     });
 
+    await t.test("legacy umbra_admin cookie and x-umbra-csrf header are accepted and migrated", async () => {
+      const fresh = await loginAdmin(server, password);
+      assert.equal(fresh.status, 200, fresh.text);
+      assert.match(fresh.cookie, /^coswaifus_admin=/);
+      const legacyCookie = fresh.cookie.replace(/^coswaifus_admin=/, "umbra_admin=");
+      const session = await api(server, "GET", "/api/admin/session", {
+        headers: { cookie: legacyCookie },
+        anonymous: true,
+      });
+      assert.equal(session.json.authenticated, true);
+      const cookies = setCookieHeader(session);
+      assert.match(cookies, /coswaifus_admin=/);
+      assert.match(cookies, /umbra_admin=;/);
+
+      const created = await api(server, "POST", "/api/works", {
+        headers: { cookie: legacyCookie, "x-umbra-csrf": fresh.csrfToken },
+        anonymous: true,
+        body: { title: "Legacy cookie work", creator: "Nyx", tier: "innocent" },
+      });
+      assert.equal(created.status, 201, created.text);
+      const removed = await api(server, "DELETE", `/api/works/${created.json.id}`, {
+        headers: { cookie: fresh.cookie, "x-coswaifus-csrf": fresh.csrfToken },
+        anonymous: true,
+      });
+      assert.equal(removed.status, 200, removed.text);
+    });
+
     await t.test("remember-me extends the cookie and session to seven days", async () => {
       const login = await loginAdmin(server, password, { remember: true });
       assert.equal(login.status, 200, login.text);
@@ -1463,25 +1569,26 @@ test("admin auth: generated password, session lifecycle and restart persistence"
       assert.equal(still.json.authenticated, true);
 
       const wrongCsrf = await api(server, "POST", "/api/admin/logout", {
-        headers: { cookie: sessionCookie, "x-umbra-csrf": "nope" },
+        headers: { cookie: sessionCookie, "x-coswaifus-csrf": "nope" },
         anonymous: true,
       });
       assertApiError(wrongCsrf, 403, "csrf_required");
 
       const out = await api(server, "POST", "/api/admin/logout", {
-        headers: { cookie: sessionCookie, "x-umbra-csrf": csrf },
+        headers: { cookie: sessionCookie, "x-coswaifus-csrf": csrf },
         anonymous: true,
       });
       assert.equal(out.status, 200, out.text);
       assert.deepEqual(out.json, { ok: true });
       const cleared = setCookieHeader(out);
+      assert.match(cleared, /coswaifus_admin=;/);
       assert.match(cleared, /umbra_admin=;/);
       assert.match(cleared, /Expires=Thu, 01 Jan 1970 00:00:00 GMT/i);
 
       const reused = await api(server, "GET", "/api/admin/session", { headers: { cookie: sessionCookie } });
       assert.deepEqual(reused.json, { authenticated: false });
       const rejected = await api(server, "POST", "/api/works", {
-        headers: { cookie: sessionCookie, "x-umbra-csrf": csrf },
+        headers: { cookie: sessionCookie, "x-coswaifus-csrf": csrf },
         anonymous: true,
         body: { title: "Should fail", creator: "Nyx", tier: "innocent" },
       });
@@ -1534,7 +1641,7 @@ test("admin auth: generated password, session lifecycle and restart persistence"
       await server.stop();
       server = await startServer({
         storage,
-        env: { UMBRA_ADMIN_PASSWORD: "rotated-admin-password-42" },
+        env: { COSWAIFUS_ADMIN_PASSWORD: "rotated-admin-password-42" },
         autoAuth: false,
       });
       const oldSession = await api(server, "GET", "/api/admin/session", { headers: { cookie: login.cookie } });
@@ -1551,12 +1658,12 @@ test("admin auth: generated password, session lifecycle and restart persistence"
 
 test("admin auth: password precedence, CSRF and rate limiting", async (t) => {
   const TOKEN = "legacy-token-as-password-91c2";
-  const TOKEN_SERVER = await startServer({ env: { UMBRA_ADMIN_TOKEN: TOKEN }, autoAuth: false });
+  const TOKEN_SERVER = await startServer({ env: { COSWAIFUS_ADMIN_TOKEN: TOKEN }, autoAuth: false });
   try {
     const login = await loginAdmin(TOKEN_SERVER, TOKEN);
     assert.equal(login.status, 200, login.text);
     const created = await api(TOKEN_SERVER, "POST", "/api/works", {
-      headers: { cookie: login.cookie, "x-umbra-csrf": login.csrfToken },
+      headers: { cookie: login.cookie, "x-coswaifus-csrf": login.csrfToken },
       anonymous: true,
       body: { title: "Cookie via legacy password", creator: "Nyx", tier: "innocent" },
     });
@@ -1567,11 +1674,11 @@ test("admin auth: password precedence, CSRF and rate limiting", async (t) => {
   }
 
   const PASSWORD = "cookie-flow-admin-pass-55";
-  const server = await startServer({ env: { UMBRA_ADMIN_PASSWORD: PASSWORD }, autoAuth: false });
+  const server = await startServer({ env: { COSWAIFUS_ADMIN_PASSWORD: PASSWORD }, autoAuth: false });
   try {
     const login = await loginAdmin(server, PASSWORD);
     assert.equal(login.status, 200, login.text);
-    const authHeaders = { cookie: login.cookie, "x-umbra-csrf": login.csrfToken };
+    const authHeaders = { cookie: login.cookie, "x-coswaifus-csrf": login.csrfToken };
 
     await t.test("cookie sessions require a matching CSRF header on unsafe methods", async () => {
       assertApiError(
@@ -1585,7 +1692,7 @@ test("admin auth: password precedence, CSRF and rate limiting", async (t) => {
       );
       assertApiError(
         await api(server, "POST", "/api/works", {
-          headers: { cookie: login.cookie, "x-umbra-csrf": "wrong-token" },
+          headers: { cookie: login.cookie, "x-coswaifus-csrf": "wrong-token" },
           anonymous: true,
           body: { title: "Wrong CSRF", creator: "Nyx", tier: "innocent" },
         }),
@@ -1639,7 +1746,7 @@ test("admin auth: password precedence, CSRF and rate limiting", async (t) => {
     });
 
     await t.test("failed logins are rate-limited after five attempts and reset on success", async () => {
-      const rateServer = await startServer({ env: { UMBRA_ADMIN_PASSWORD: PASSWORD }, autoAuth: false });
+      const rateServer = await startServer({ env: { COSWAIFUS_ADMIN_PASSWORD: PASSWORD }, autoAuth: false });
       try {
         for (let i = 0; i < 4; i += 1) {
           const attempt = await loginAdmin(rateServer, `wrong-${i}`);
@@ -1699,7 +1806,7 @@ test("admin auth: session helpers enforce expiry, CSRF and revocation", async ()
   try {
     const auth = await createAdminAuth({
       storageDir: storage,
-      env: { UMBRA_ADMIN_PASSWORD: "helper-pass-42" },
+      env: { COSWAIFUS_ADMIN_PASSWORD: "helper-pass-42" },
       log: { info() {} },
       loginDelayMs: 0,
     });
@@ -1726,7 +1833,7 @@ test("admin auth: session helpers enforce expiry, CSRF and revocation", async ()
 
     const rotated = await createAdminAuth({
       storageDir: storage,
-      env: { UMBRA_ADMIN_PASSWORD: "a-different-password" },
+      env: { COSWAIFUS_ADMIN_PASSWORD: "a-different-password" },
       log: { info() {} },
       loginDelayMs: 0,
     });
@@ -1748,9 +1855,9 @@ test("admin auth: session helpers enforce expiry, CSRF and revocation", async ()
 /* Legacy admin token protection                                      */
 /* ------------------------------------------------------------------ */
 
-test("UMBRA_ADMIN_TOKEN guards every mutating endpoint", async (t) => {
+test("COSWAIFUS_ADMIN_TOKEN guards every mutating endpoint", async (t) => {
   const TOKEN = "test-admin-token-7f3a";
-  const server = await startServer({ env: { UMBRA_ADMIN_TOKEN: TOKEN }, autoAuth: false });
+  const server = await startServer({ env: { COSWAIFUS_ADMIN_TOKEN: TOKEN }, autoAuth: false });
   try {
     const fx = await fixtures();
     const bearer = { authorization: `Bearer ${TOKEN}` };
@@ -1915,11 +2022,11 @@ test("data persists across a server restart", async () => {
 /* ------------------------------------------------------------------ */
 
 test("backup scheduler: disabled by env, manual snapshots are listed and downloadable", async (t) => {
-  const server = await startServer({ env: { UMBRA_BACKUP_ENABLED: "0" } });
+  const server = await startServer({ env: { COSWAIFUS_BACKUP_ENABLED: "0" } });
   try {
     await createWork(server, { title: "Snapshot Me" });
 
-    await t.test("no automatic backups when UMBRA_BACKUP_ENABLED=0", async () => {
+    await t.test("no automatic backups when COSWAIFUS_BACKUP_ENABLED=0", async () => {
       const res = await api(server, "GET", "/api/backups");
       assert.equal(res.status, 200);
       assert.equal(res.json.enabled, false);
@@ -1934,7 +2041,7 @@ test("backup scheduler: disabled by env, manual snapshots are listed and downloa
       const res = await api(server, "POST", "/api/backups");
       assert.equal(res.status, 201, res.text);
       backup = res.json.backup;
-      assert.match(backup.file, /^umbra-backup-\d{8}-\d{6}(?:-\d+)?\.zip$/);
+      assert.match(backup.file, /^coswaifus-backup-\d{8}-\d{6}(?:-\d+)?\.zip$/);
       assert.ok(backup.bytes > 0);
       assert.equal(typeof backup.createdAt, "string");
       assert.deepEqual(res.json.backups.map((b) => b.file), [backup.file]);
@@ -1944,6 +2051,22 @@ test("backup scheduler: disabled by env, manual snapshots are listed and downloa
       const list = await api(server, "GET", "/api/backups");
       assert.equal(list.json.backups[0].file, backup.file);
       assert.equal(list.json.backups[0].bytes, backup.bytes);
+    });
+
+    await t.test("legacy umbra-backup-*.zip files remain listed, downloadable and restorable", async () => {
+      const backupDir = path.join(server.storage, "backups");
+      const legacyName = "umbra-backup-20260101-000000.zip";
+      const sourceBytes = await fs.readFile(path.join(backupDir, backup.file));
+      await fs.writeFile(path.join(backupDir, legacyName), sourceBytes);
+      const list = await api(server, "GET", "/api/backups");
+      assert.ok(list.json.backups.some((entry) => entry.file === legacyName));
+      const download = await api(server, "GET", `/api/backups/${legacyName}`);
+      assert.equal(download.status, 200);
+      assert.equal(download.buffer.subarray(0, 2).toString("ascii"), "PK");
+      const restore = await api(server, "POST", "/api/restore", {
+        body: backupForm(sourceBytes, { name: legacyName }),
+      });
+      assert.equal(restore.status, 200, restore.text);
     });
 
     await t.test("GET /api/backups/:file downloads the snapshot and blocks traversal", async () => {
@@ -1967,6 +2090,25 @@ test("backup scheduler: disabled by env, manual snapshots are listed and downloa
         assert.equal(bad.status, 404, rawPath);
         assert.equal(JSON.parse(bad.body).error.code, "backup_not_found", rawPath);
       }
+    });
+
+    await t.test("retention cleanup counts and prunes legacy umbra-backup-*.zip files", async () => {
+      const backupDir = path.join(server.storage, "backups");
+      const source = await fs.readFile(path.join(backupDir, backup.file));
+      const oldTime = new Date("2020-01-01T00:00:00.000Z");
+      const legacyNames = Array.from({ length: 8 }, (_, i) => `umbra-backup-2020010${i + 1}-000000.zip`);
+      for (const name of legacyNames) {
+        const target = path.join(backupDir, name);
+        await fs.writeFile(target, source);
+        await fs.utimes(target, oldTime, oldTime);
+      }
+      const created = await api(server, "POST", "/api/backups");
+      assert.equal(created.status, 201, created.text);
+      const list = await api(server, "GET", "/api/backups");
+      assert.equal(list.json.backups.length, 7);
+      const remaining = await fs.readdir(backupDir);
+      assert.ok(legacyNames.some((name) => !remaining.includes(name)), "old legacy snapshots should be pruned");
+      assert.ok(remaining.includes(created.json.backup.file));
     });
   } finally {
     await server.stop();

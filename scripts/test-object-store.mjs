@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { loadObjectStoreConfig, createObjectStore, ObjectStoreError, validateKey } from "../server/object-store.mjs";
+import { loadObjectStoreConfig, loadOffsiteObjectStoreConfig, createObjectStore, ObjectStoreError, validateKey } from "../server/object-store.mjs";
 
 const AK = "TESTACCESSKEY123";
 const SK = "TESTSECRETKEY456/with+chars";
@@ -375,13 +375,105 @@ test("1MB body hashes and round-trips correctly", async () => {
 test("config loading: disabled when no driver or creds", () => {
   const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), "umbra-objstore-"));
   try {
-    assert.equal(loadObjectStoreConfig({ UMBRA_STORAGE_DIR: emptyDir }), null);
+    assert.equal(loadObjectStoreConfig({ COSWAIFUS_STORAGE_DIR: emptyDir }), null);
     assert.equal(loadObjectStoreConfig({}), null);
-    assert.equal(loadObjectStoreConfig({ UMBRA_STORAGE_DIR: emptyDir, UMBRA_STORAGE_DRIVER: "local" }), null);
-    assert.equal(loadObjectStoreConfig({ UMBRA_STORAGE_DIR: emptyDir, R2_BUCKET: "b" }), null);
-    assert.equal(loadObjectStoreConfig({ UMBRA_STORAGE_DIR: emptyDir, R2_ACCESS_KEY_ID: "a" }), null);
+    assert.equal(loadObjectStoreConfig({ COSWAIFUS_STORAGE_DIR: emptyDir, COSWAIFUS_STORAGE_DRIVER: "local" }), null);
+    assert.equal(loadObjectStoreConfig({ COSWAIFUS_STORAGE_DIR: emptyDir, R2_BUCKET: "b" }), null);
+    assert.equal(loadObjectStoreConfig({ COSWAIFUS_STORAGE_DIR: emptyDir, R2_ACCESS_KEY_ID: "a" }), null);
   } finally {
     fs.rmSync(emptyDir, { recursive: true, force: true });
+  }
+});
+
+test("config loading: legacy UMBRA_* and generic names still work while COSWAIFUS_* wins", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "umbra-objstore-legacy-"));
+  const canonicalFile = path.join(dir, "canonical.json");
+  const legacyFile = path.join(dir, "legacy.json");
+  try {
+    fs.writeFileSync(
+      canonicalFile,
+      JSON.stringify({ bucket: "canonical-bucket", accessKeyId: "canon-key", secretAccessKey: "canon-secret", endpoint: "https://canonical.test" }),
+    );
+    fs.writeFileSync(
+      legacyFile,
+      JSON.stringify({ bucket: "legacy-bucket", accessKeyId: "legacy-key", secretAccessKey: "legacy-secret", endpoint: "https://legacy.test" }),
+    );
+
+    const legacy = loadObjectStoreConfig({
+      UMBRA_STORAGE_DIR: dir,
+      UMBRA_STORAGE_DRIVER: "r2",
+      UMBRA_R2_CONFIG: legacyFile,
+    });
+    assert.equal(legacy.bucket, "legacy-bucket");
+    assert.equal(legacy.accessKeyId, "legacy-key");
+
+    const legacyBeatByGeneric = loadObjectStoreConfig({
+      UMBRA_STORAGE_DIR: dir,
+      UMBRA_STORAGE_DRIVER: "r2",
+      UMBRA_R2_CONFIG: legacyFile,
+      R2_BUCKET: "generic-bucket",
+      R2_ACCESS_KEY_ID: "generic-key",
+      R2_SECRET_ACCESS_KEY: "generic-secret",
+      R2_ENDPOINT: "https://generic.test",
+    });
+    assert.equal(legacyBeatByGeneric.bucket, "generic-bucket");
+    assert.equal(legacyBeatByGeneric.accessKeyId, "generic-key");
+
+    const canonical = loadObjectStoreConfig({
+      COSWAIFUS_STORAGE_DIR: dir,
+      COSWAIFUS_STORAGE_DRIVER: "r2",
+      COSWAIFUS_R2_CONFIG: legacyFile,
+      UMBRA_R2_CONFIG: canonicalFile,
+      COSWAIFUS_R2_BUCKET: "canon-env-bucket",
+      UMBRA_R2_BUCKET: "legacy-env-bucket",
+      R2_BUCKET: "generic-env-bucket",
+      COSWAIFUS_R2_ACCESS_KEY_ID: "canon-env-key",
+      UMBRA_R2_ACCESS_KEY_ID: "legacy-env-key",
+      COSWAIFUS_R2_SECRET_ACCESS_KEY: "canon-env-secret",
+      UMBRA_R2_SECRET_ACCESS_KEY: "legacy-env-secret",
+      COSWAIFUS_R2_ENDPOINT: "https://canon-env.test",
+    });
+    assert.equal(canonical.bucket, "canon-env-bucket");
+    assert.equal(canonical.accessKeyId, "canon-env-key");
+    assert.equal(canonical.endpoint, "https://canon-env.test");
+    assert.equal(canonical.prefix, "");
+
+    const legacyPrefix = loadObjectStoreConfig({
+      COSWAIFUS_STORAGE_DIR: dir,
+      COSWAIFUS_STORAGE_DRIVER: "r2",
+      UMBRA_R2_CONFIG: legacyFile,
+      COSWAIFUS_R2_PREFIX: "canonical-prefix",
+      UMBRA_R2_PREFIX: "legacy-prefix",
+      R2_PREFIX: "generic-prefix",
+    });
+    assert.equal(legacyPrefix.prefix, "canonical-prefix");
+
+    const offsiteLegacy = loadOffsiteObjectStoreConfig({
+      UMBRA_BACKUP_OFFSITE_DRIVER: "s3",
+      UMBRA_STORAGE_DIR: dir,
+      UMBRA_S3_BACKUP_BUCKET: "legacy-offsite",
+      UMBRA_S3_BACKUP_ACCESS_KEY_ID: "legacy-ak",
+      UMBRA_S3_BACKUP_SECRET_ACCESS_KEY: "legacy-sk",
+      UMBRA_S3_BACKUP_ENDPOINT: "https://offsite.test",
+    });
+    assert.equal(offsiteLegacy.bucket, "legacy-offsite");
+    const offsiteCanonical = loadOffsiteObjectStoreConfig({
+      COSWAIFUS_BACKUP_OFFSITE_DRIVER: "s3",
+      UMBRA_BACKUP_OFFSITE_DRIVER: "r2",
+      COSWAIFUS_STORAGE_DIR: dir,
+      COSWAIFUS_S3_BACKUP_BUCKET: "canon-offsite",
+      UMBRA_S3_BACKUP_BUCKET: "legacy-offsite",
+      COSWAIFUS_S3_BACKUP_ACCESS_KEY_ID: "canon-ak",
+      UMBRA_S3_BACKUP_ACCESS_KEY_ID: "legacy-ak",
+      COSWAIFUS_S3_BACKUP_SECRET_ACCESS_KEY: "canon-sk",
+      UMBRA_S3_BACKUP_SECRET_ACCESS_KEY: "legacy-sk",
+      COSWAIFUS_S3_BACKUP_ENDPOINT: "https://canon-offsite.test",
+      S3_BACKUP_ENDPOINT: "https://generic-offsite.test",
+    });
+    assert.equal(offsiteCanonical.bucket, "canon-offsite");
+    assert.equal(offsiteCanonical.endpoint, "https://canon-offsite.test");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -389,7 +481,7 @@ test("config loading from env with aliases and defaults", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "umbra-objstore-"));
   try {
     const cfg = loadObjectStoreConfig({
-      UMBRA_STORAGE_DIR: dir,
+      COSWAIFUS_STORAGE_DIR: dir,
       R2_ACCOUNT_ID: "1ba598a56ffd599e8ed73243d4349725",
       R2_BUCKET: "umbra-media-test",
       R2_ACCESS_KEY_ID: AK,
@@ -408,8 +500,8 @@ test("config loading from env with aliases and defaults", () => {
       region: "auto",
     });
     const s3 = loadObjectStoreConfig({
-      UMBRA_STORAGE_DIR: dir,
-      UMBRA_STORAGE_DRIVER: "s3",
+      COSWAIFUS_STORAGE_DIR: dir,
+      COSWAIFUS_STORAGE_DRIVER: "s3",
       S3_ENDPOINT: "https://s3.example.test/",
       S3_BUCKET: "bkt",
       S3_ACCESS_KEY_ID: "AK2",
@@ -423,14 +515,14 @@ test("config loading from env with aliases and defaults", () => {
     assert.equal(s3.bucket, "bkt");
     assert.equal(s3.prefix, "x/y");
     assert.equal(s3.publicUrl, "https://cdn.example.test");
-    assert.throws(() => loadObjectStoreConfig({ UMBRA_STORAGE_DIR: dir, UMBRA_STORAGE_DRIVER: "r2", R2_BUCKET: "b" }), /credentials are incomplete/);
-    assert.throws(() => loadObjectStoreConfig({ UMBRA_STORAGE_DIR: dir, UMBRA_STORAGE_DRIVER: "ftp" }), ObjectStoreError);
+    assert.throws(() => loadObjectStoreConfig({ COSWAIFUS_STORAGE_DIR: dir, COSWAIFUS_STORAGE_DRIVER: "r2", R2_BUCKET: "b" }), /credentials are incomplete/);
+    assert.throws(() => loadObjectStoreConfig({ COSWAIFUS_STORAGE_DIR: dir, COSWAIFUS_STORAGE_DRIVER: "ftp" }), ObjectStoreError);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("config loading from temp JSON file with mode 600 and UMBRA_R2_CONFIG override", () => {
+test("config loading from temp JSON file with mode 600 and COSWAIFUS_R2_CONFIG override", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "umbra-objstore-file-"));
   const configFile = path.join(dir, "r2.json");
   try {
@@ -443,7 +535,7 @@ test("config loading from temp JSON file with mode 600 and UMBRA_R2_CONFIG overr
       prefix: "archive/",
     }));
     fs.chmodSync(configFile, 0o600);
-    const cfg = loadObjectStoreConfig({ UMBRA_R2_CONFIG: configFile });
+    const cfg = loadObjectStoreConfig({ COSWAIFUS_R2_CONFIG: configFile });
     assert.equal(cfg.bucket, "umbra-media-test");
     assert.equal(cfg.accessKeyId, AK);
     assert.equal(cfg.endpoint, "https://1ba598a56ffd599e8ed73243d4349725.r2.cloudflarestorage.com");
@@ -453,20 +545,20 @@ test("config loading from temp JSON file with mode 600 and UMBRA_R2_CONFIG overr
     const fromDir = path.join(dir, "storage");
     fs.mkdirSync(fromDir);
     fs.writeFileSync(path.join(fromDir, "r2.json"), JSON.stringify({ bucket: "b2", accessKeyId: "a", secretAccessKey: "s", endpoint: "https://e.test" }));
-    const cfg2 = loadObjectStoreConfig({ UMBRA_STORAGE_DIR: fromDir, UMBRA_STORAGE_DRIVER: "r2" });
+    const cfg2 = loadObjectStoreConfig({ COSWAIFUS_STORAGE_DIR: fromDir, COSWAIFUS_STORAGE_DRIVER: "r2" });
     assert.equal(cfg2.bucket, "b2");
     assert.equal(cfg2.endpoint, "https://e.test");
     const override = path.join(dir, "override.json");
     fs.writeFileSync(override, JSON.stringify({ bucket: "b3", accessKeyId: "a", secretAccessKey: "s", endpoint: "https://o.test" }));
-    assert.equal(loadObjectStoreConfig({ UMBRA_R2_CONFIG: override, R2_BUCKET: "envwins", R2_ACCESS_KEY_ID: "a", R2_SECRET_ACCESS_KEY: "s" }).bucket, "envwins");
+    assert.equal(loadObjectStoreConfig({ COSWAIFUS_R2_CONFIG: override, R2_BUCKET: "envwins", R2_ACCESS_KEY_ID: "a", R2_SECRET_ACCESS_KEY: "s" }).bucket, "envwins");
     const bad = path.join(dir, "bad.json");
     fs.writeFileSync(bad, "{not json");
-    assert.throws(() => loadObjectStoreConfig({ UMBRA_R2_CONFIG: bad }), (err) => {
+    assert.throws(() => loadObjectStoreConfig({ COSWAIFUS_R2_CONFIG: bad }), (err) => {
       assert.ok(err instanceof ObjectStoreError);
       assert.ok(!String(err.message).includes(SK));
       return true;
     });
-    assert.equal(loadObjectStoreConfig({ UMBRA_R2_CONFIG: path.join(dir, "missing.json") }), null);
+    assert.equal(loadObjectStoreConfig({ COSWAIFUS_R2_CONFIG: path.join(dir, "missing.json") }), null);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -491,7 +583,7 @@ test("invalid options and network failures raise ObjectStoreError", async () => 
   }
 });
 
-test("live R2 smoke test (skipped unless UMBRA_TEST_R2=1 and real creds)", { skip: process.env.UMBRA_TEST_R2 !== "1" || !process.env.R2_ACCESS_KEY_ID || !process.env.R2_SECRET_ACCESS_KEY }, async () => {
+test("live R2 smoke test (skipped unless COSWAIFUS_TEST_R2=1 or UMBRA_TEST_R2=1 and real creds)", { skip: (process.env.COSWAIFUS_TEST_R2 !== "1" && process.env.UMBRA_TEST_R2 !== "1") || !(process.env.COSWAIFUS_R2_ACCESS_KEY_ID || process.env.UMBRA_R2_ACCESS_KEY_ID || process.env.R2_ACCESS_KEY_ID) || !(process.env.COSWAIFUS_R2_SECRET_ACCESS_KEY || process.env.UMBRA_R2_SECRET_ACCESS_KEY || process.env.R2_SECRET_ACCESS_KEY) }, async () => {
   const config = loadObjectStoreConfig(process.env);
   assert.ok(config, "config must load for live test");
   const store = createObjectStore(config);

@@ -49,7 +49,7 @@ Open Graph card details:
   wrapped title, creator / tier / meta lines, footer line and a small `18+` note.
 - If the work/collection/creator/character/tag has a cover photo
   (`lg` → `md` → `sm` → original, resolved through `storage.resolveMedia`, so
-  only files inside `UMBRA_STORAGE_DIR/media` are ever read) it is
+  only files inside `COSWAIFUS_STORAGE_DIR/media` are ever read) it is
   cover-cropped to 1200×630 and composited under a dark gradient veil for
   legibility. Otherwise a branded typographic card is rendered.
 - **Unknown slug**: returns **200** with a branded fallback card whose title is
@@ -67,15 +67,15 @@ Open Graph card details:
   `kind:slug:hash(card data)`, so edits to a title/cover invalidate the entry
   and memory stays bounded. No disk cache.
 
-### `UMBRA_PUBLIC_URL` (fallback `PUBLIC_URL`)
+### `COSWAIFUS_PUBLIC_URL` (legacy fallback `UMBRA_PUBLIC_URL`, then `PUBLIC_URL`)
 
 Base URL is a deployment setting and is **never** derived from request headers
 (`Host` / `X-Forwarded-Host` are attacker-controlled and would let anyone poison
 crawler-facing absolute URLs):
 
-1. `UMBRA_PUBLIC_URL` (or the legacy `PUBLIC_URL`) when it is a valid
+1. `COSWAIFUS_PUBLIC_URL` (or legacy `UMBRA_PUBLIC_URL` / `PUBLIC_URL`) when it is a valid
    `http(s)://host[:port]` origin (trailing slashes are stripped) — set this in
-   production, e.g. `UMBRA_PUBLIC_URL=https://coswaifus.example.com`.
+   production, e.g. `COSWAIFUS_PUBLIC_URL=https://coswaifus.example.com`.
 2. Otherwise the placeholder tunnel origin
    (`https://5173-agrfd4r2h3vu7sblwthpo6miky.instabox.tech`).
 
@@ -89,9 +89,11 @@ one deployment's absolute URLs to another.
   public, max-age=3600`, `ETag` + `304`.
 - Unknown slugs share **one** cached branded fallback card ("Not in the archive
   yet"), so random paths cannot fill the LRU or burn CPU.
-- Per-IP rate limit: `UMBRA_OG_RATE_MAX` requests per
-  `UMBRA_OG_RATE_WINDOW_SECONDS` (default 60 per 60 s) → `429` with
-  `Retry-After`. Client IP follows `trust proxy` (see `UMBRA_TRUST_PROXY`).
+- Per-IP rate limit: `COSWAIFUS_OG_RATE_MAX` requests per
+  `COSWAIFUS_OG_RATE_WINDOW_SECONDS` (default 60 per 60 s) → `429` with
+  `Retry-After`. Client IP follows `trust proxy` (see `COSWAIFUS_TRUST_PROXY`).
+  Legacy `UMBRA_OG_RATE_*` and `UMBRA_TRUST_PROXY` env names remain accepted as
+  fallbacks.
 
 ### Client head manager — `src/archive/ArchiveSeo.tsx`
 
@@ -123,11 +125,11 @@ Per route it manages, reusing exactly **one** managed tag per name/property
 - `og:image` is an absolute URL to `/og/collection/:slug.png` (or
   `/og/creator|character|tag/:slug.png`) when that entity exists in the catalog,
   else `/og-cover.png`.
-- JSON-LD: one managed `<script id="umbra-seo-jsonld" data-seo-jsonld>` —
+- JSON-LD: one managed `<script id="coswaifus-seo-jsonld" data-seo-jsonld>` —
   `WebSite` on the home page, minimal `ImageGallery` on collection / taxonomy
   detail pages (using only real data: name, description, url, real photo URLs,
   author), `CollectionPage`/`WebPage` on directory/info pages, and **none** on
-  noindex pages. Stale JSON-LD blocks are removed on every change; no fake
+  noindex pages. Stale JSON-LD blocks (including legacy `umbra-seo-jsonld`) are removed on every change; no fake
   ratings or reviews.
 - Descriptions are neutral and derived from work description → creator → tier →
   character → collection title → tags, with neutral fallbacks; they never copy
@@ -146,13 +148,13 @@ catalogs and tests are unaffected.
 ### Verification done for the dynamic layer
 
 - `npm run build` passes.
-- Temp server on port `5203` with `UMBRA_STORAGE_DIR=/tmp/umbra-seodyn-test`:
+- Temp server on port `5203` with `COSWAIFUS_STORAGE_DIR=/tmp/coswaifus-seodyn-test`:
   seeded a collection + two works (one with `character`, tiny PNG upload):
   - `/sitemap.xml` valid XML, static + work + collection + cosplayer +
     character + tag URLs, percent-encoded non-ASCII, XML-escaped `&`/`<`,
     `lastmod` present, excludes `/studio`, `/login`, `/favorites`, `/archive`,
     `/collection/preview`.
-  - `/robots.txt` has the absolute `Sitemap:` line; `UMBRA_PUBLIC_URL` (or
+  - `/robots.txt` has the absolute `Sitemap:` line; `COSWAIFUS_PUBLIC_URL` (or
     `PUBLIC_URL`) overrides the base. Request `Host`/`X-Forwarded-Host` headers
     are ignored, and both endpoints send `Cache-Control: no-store`.
   - All four OG endpoints return valid 1200×630 PNG (43–74 KB), `image/png`,
@@ -161,7 +163,7 @@ catalogs and tests are unaffected.
     → 404.
   - Empty catalog: sitemap (7 static URLs) valid XML, all OG endpoints 200.
   - Playwright (Chromium, age gate bypassed via
-    `localStorage["umbra:archive:age-ok"]`): all 18 routes checked for title,
+    `localStorage["coswaifus:archive:age-ok"]`): all 18 routes checked for title,
     description, canonical, og:title, absolute og:image, robots (noindex on
     studio/favorites/login/preview/unknown), one tag per name, JSON-LD
     present/absent as expected, one `h1`, no overflow, 0 console errors;
@@ -260,7 +262,7 @@ it touches `server/index.mjs`, which is outside this change.
   home OG card. Per-collection titles, descriptions and cover images would need
   server-side rendering or an edge/prerender step, plus generated OG images.
 - **Server-generated sitemap.** `sitemap.xml` is a static file in `public/`, so it
-  cannot list collections that exist only in `UMBRA_STORAGE_DIR`. When the
+  cannot list collections that exist only in `COSWAIFUS_STORAGE_DIR`. When the
   catalog stabilises, add a `GET /sitemap.xml` route in `server/index.mjs` that
   reads the store and emits `<loc>` for each public collection (and optionally
   creators), and remove/ignore the static file.
@@ -304,7 +306,7 @@ untouched):
 
 ```sh
 npm run build
-PORT=5199 UMBRA_STORAGE_DIR=/tmp/umbra-seo-test npm start
+PORT=5199 COSWAIFUS_STORAGE_DIR=/tmp/coswaifus-seo-test npm start
 curl -sI http://127.0.0.1:5199/robots.txt
 curl -sI http://127.0.0.1:5199/sitemap.xml
 curl -sI http://127.0.0.1:5199/site.webmanifest

@@ -6,7 +6,7 @@ import {
   LockIcon,
   ShieldIcon,
   TagIcon,
-  UmbraMark,
+  CoswaifusMark,
 } from "../ArchiveIcons";
 import {
   ArchiveApiError,
@@ -49,7 +49,7 @@ export function StudioAuthCheck() {
         aria-busy="true"
       >
         <span className="us-auth-checking-mark" aria-hidden="true">
-          <UmbraMark />
+          <CoswaifusMark />
         </span>
         <h1 id="us-auth-checking-title">Checking studio access</h1>
         <p role="status">Verifying your admin session…</p>

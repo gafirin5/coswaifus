@@ -3,7 +3,7 @@
  *
  * A fake PostgREST server (plain Node http) emulates the tables and security_invoker
  * views defined in project `coswives`. The Coswaifus backend is then started against it
- * with UMBRA_DATA_DRIVER=supabase; the full API surface must work:
+ * with COSWAIFUS_DATA_DRIVER=supabase; the full API surface must work:
  * catalog reads, works/collections CRUD, photo add/edit/reorder/delete with variants,
  * tags sync, backup zip export + restore round-trip + misconfiguration fail closed.
  * Run: node --test scripts/test-supabase-mode.mjs
@@ -220,15 +220,15 @@ after(() => {
 });
 
 test("misconfiguration fails closed", () => {
-  assert.throws(() => loadSupabaseConfig({ UMBRA_DATA_DRIVER: "supabase" }), (err) => err.name === "SupabaseConfigError" && /SUPABASE_URL|SUPABASE_SERVICE_ROLE_KEY/.test(err.message));
+  assert.throws(() => loadSupabaseConfig({ COSWAIFUS_DATA_DRIVER: "supabase" }), (err) => err.name === "SupabaseConfigError" && /SUPABASE_URL|SUPABASE_SERVICE_ROLE_KEY/.test(err.message));
 });
 
 test("store CRUD + catalog against mock PostgREST", async () => {
   const config = loadSupabaseConfig({
-    UMBRA_DATA_DRIVER: "supabase",
-    SUPABASE_URL: baseUrl,
-    SUPABASE_SERVICE_ROLE_KEY: SERVICE_KEY,
-    UMBRA_STORAGE_DIR: STORAGE_DIR,
+    COSWAIFUS_DATA_DRIVER: "supabase",
+    COSWAIFUS_SUPABASE_URL: baseUrl,
+    COSWAIFUS_SUPABASE_SERVICE_ROLE_KEY: SERVICE_KEY,
+    COSWAIFUS_STORAGE_DIR: STORAGE_DIR,
   });
   assert.ok(config);
   const store = createSupabaseStore(config, null, "supabase");
@@ -267,11 +267,47 @@ test("store CRUD + catalog against mock PostgREST", async () => {
 });
 
 test("loadSupabaseConfig rejects missing service role key", () => {
-  assert.throws(() => loadSupabaseConfig({ UMBRA_DATA_DRIVER: "supabase", SUPABASE_URL: "http://example.com" }), (err) => err.name === "SupabaseConfigError");
+  assert.throws(() => loadSupabaseConfig({ COSWAIFUS_DATA_DRIVER: "supabase", COSWAIFUS_SUPABASE_URL: "http://example.com" }), (err) => err.name === "SupabaseConfigError");
+  assert.throws(() => loadSupabaseConfig({ UMBRA_DATA_DRIVER: "supabase", UMBRA_SUPABASE_URL: "http://example.com" }), (err) => err.name === "SupabaseConfigError");
 });
 
-test("loadDataDriver picks local by default", () => {
+test("loadDataDriver picks local by default and supports legacy env names", () => {
   assert.equal(loadDataDriver({}), "local");
+  assert.equal(loadDataDriver({ UMBRA_DATA_DRIVER: "supabase" }), "supabase");
+  assert.equal(loadDataDriver({ COSWAIFUS_DATA_DRIVER: "supabase", UMBRA_DATA_DRIVER: "local" }), "supabase");
+  assert.equal(loadDataDriver({ COSWAIFUS_DATA_DRIVER: "local", UMBRA_DATA_DRIVER: "supabase" }), "local");
+});
+
+test("Supabase config accepts legacy UMBRA_* and generic names, COSWAIFUS_* wins", () => {
+  const legacy = loadSupabaseConfig({
+    UMBRA_DATA_DRIVER: "supabase",
+    UMBRA_SUPABASE_URL: "https://legacy.supabase.test/",
+    UMBRA_SUPABASE_SERVICE_ROLE_KEY: "legacy-key",
+    UMBRA_STORAGE_DIR: STORAGE_DIR,
+  });
+  assert.deepEqual(legacy, { url: "https://legacy.supabase.test", serviceRoleKey: "legacy-key" });
+
+  const generic = loadSupabaseConfig({
+    UMBRA_DATA_DRIVER: "supabase",
+    SUPABASE_URL: "https://generic.supabase.test",
+    SUPABASE_SERVICE_ROLE_KEY: "generic-key",
+    UMBRA_STORAGE_DIR: STORAGE_DIR,
+  });
+  assert.equal(generic.url, "https://generic.supabase.test");
+  assert.equal(generic.serviceRoleKey, "generic-key");
+
+  const canonical = loadSupabaseConfig({
+    COSWAIFUS_DATA_DRIVER: "supabase",
+    UMBRA_DATA_DRIVER: "local",
+    COSWAIFUS_SUPABASE_URL: "https://canonical.supabase.test",
+    UMBRA_SUPABASE_URL: "https://legacy.supabase.test",
+    SUPABASE_URL: "https://generic.supabase.test",
+    COSWAIFUS_SUPABASE_SERVICE_ROLE_KEY: "canonical-key",
+    UMBRA_SUPABASE_SERVICE_ROLE_KEY: "legacy-key",
+    SUPABASE_SERVICE_ROLE_KEY: "generic-key",
+  });
+  assert.equal(canonical.url, "https://canonical.supabase.test");
+  assert.equal(canonical.serviceRoleKey, "canonical-key");
 });
 
 console.log(`temp storage dir: ${STORAGE_DIR}`);

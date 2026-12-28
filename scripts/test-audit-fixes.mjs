@@ -4,7 +4,7 @@
  * OG fallback + rate limit (M4), restore-in-progress recovery (L1).
  *
  * Same isolation as test-api.mjs: every server gets an ephemeral port and a
- * throwaway UMBRA_STORAGE_DIR. The real storage/ directory is never touched.
+ * throwaway COSWAIFUS_STORAGE_DIR. The real storage/ directory is never touched.
  */
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
@@ -45,14 +45,14 @@ async function startServer({ storage, env = {}, autoAuth = false } = {}) {
   const storageDir = storage ?? path.join(await makeTempDir(), "storage");
   const clean = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (!key.startsWith("UMBRA_") && key !== "PORT" && key !== "PUBLIC_URL") clean[key] = value;
+    if (!key.startsWith("COSWAIFUS_") && !key.startsWith("UMBRA_") && key !== "PORT" && key !== "PUBLIC_URL") clean[key] = value;
   }
   const childEnv = {
     ...clean,
     PORT: String(port),
-    UMBRA_STORAGE_DIR: storageDir,
-    UMBRA_BACKUP_ENABLED: "0",
-    UMBRA_ADMIN_PASSWORD: PASSWORD,
+    COSWAIFUS_STORAGE_DIR: storageDir,
+    COSWAIFUS_BACKUP_ENABLED: "0",
+    COSWAIFUS_ADMIN_PASSWORD: PASSWORD,
     ...env,
   };
   const child = spawn(process.execPath, ["server/index.mjs"], {
@@ -134,7 +134,8 @@ function cookieFromResponse(res) {
   const pairs = [];
   for (const raw of list) {
     const pair = raw.split(";")[0];
-    if (pair && pair.startsWith("umbra_admin=")) pairs.push(pair);
+    const name = pair ? pair.split("=")[0] : "";
+    if (name === "coswaifus_admin" || name === "umbra_admin") pairs.push(pair);
   }
   return pairs.join("; ");
 }
@@ -175,7 +176,7 @@ process.once("exit", () => {
 test("security headers on app routes and media", async (t) => {
   const dist = await makeTempDir("umbra-audit-dist-");
   await fs.writeFile(path.join(dist, "index.html"), "<!doctype html><title>Coswaifus Audit</title><div id=root></div>");
-  const server = await startServer({ env: { UMBRA_DIST_DIR: dist } });
+  const server = await startServer({ env: { COSWAIFUS_DIST_DIR: dist } });
   try {
     const home = await api(server, "GET", "/");
     assert.equal(home.status, 200);
@@ -222,7 +223,7 @@ test("security headers on app routes and media", async (t) => {
       const cookie = cookieFromResponse(login);
       const csrf = login.json.csrfToken;
       const created = await api(server, "POST", "/api/works", {
-        headers: { cookie, "x-umbra-csrf": csrf },
+        headers: { cookie, "x-coswaifus-csrf": csrf },
         body: { title: "CSP Media", creator: "Nyx", tier: "innocent" },
       });
       assert.equal(created.status, 201, created.text);
@@ -234,7 +235,7 @@ test("security headers on app routes and media", async (t) => {
       form.append("photos", new Blob([png], { type: "image/png" }), "a.png");
       const upload = await fetch(`${server.base}/api/works/${created.json.id}/photos`, {
         method: "POST",
-        headers: { cookie, "x-umbra-csrf": csrf },
+        headers: { cookie, "x-coswaifus-csrf": csrf },
         body: form,
       });
       assert.equal(upload.status, 201);
@@ -255,10 +256,10 @@ test("security headers on app routes and media", async (t) => {
 });
 
 test("robots/sitemap base URL ignores Host headers and is not publicly cached", async (t) => {
-  const env = { UMBRA_PUBLIC_URL: "https://archive.example.test" };
+  const env = { COSWAIFUS_PUBLIC_URL: "https://archive.example.test" };
   const server = await startServer({ env });
   try {
-    await t.test("configured UMBRA_PUBLIC_URL wins over a hostile Host header", async () => {
+    await t.test("configured COSWAIFUS_PUBLIC_URL wins over a hostile Host header", async () => {
       const robots = await api(server, "GET", "/robots.txt", {
         headers: { host: "evil.example", "x-forwarded-host": "evil.example", "x-forwarded-proto": "https" },
       });
@@ -274,7 +275,7 @@ test("robots/sitemap base URL ignores Host headers and is not publicly cached", 
       assert.equal(sitemap.headers.get("cache-control"), "no-store");
     });
 
-    await t.test("without UMBRA_PUBLIC_URL the placeholder origin is used, never the request host", async () => {
+    await t.test("without COSWAIFUS_PUBLIC_URL the placeholder origin is used, never the request host", async () => {
       const bare = await startServer({ env: {} });
       try {
         const robots = await api(bare, "GET", "/robots.txt", { headers: { host: "attacker.example" } });
@@ -311,8 +312,8 @@ test("trust proxy: Secure cookies and HSTS only for a trusted HTTPS proxy hop", 
       assert.match(String(res.headers.get("strict-transport-security")), /max-age=\d+/);
     });
 
-    await t.test("UMBRA_TRUST_PROXY=false ignores X-Forwarded-Proto entirely", async () => {
-      const untrusted = await startServer({ env: { UMBRA_TRUST_PROXY: "false" } });
+    await t.test("COSWAIFUS_TRUST_PROXY=false ignores X-Forwarded-Proto entirely", async () => {
+      const untrusted = await startServer({ env: { COSWAIFUS_TRUST_PROXY: "false" } });
       try {
         const res = await api(untrusted, "POST", "/api/admin/login", {
           headers: { "x-forwarded-proto": "https" },
@@ -327,8 +328,8 @@ test("trust proxy: Secure cookies and HSTS only for a trusted HTTPS proxy hop", 
       }
     });
 
-    await t.test("UMBRA_HSTS=0 disables HSTS even over HTTPS", async () => {
-      const noHsts = await startServer({ env: { UMBRA_HSTS: "0" } });
+    await t.test("COSWAIFUS_HSTS=0 disables HSTS even over HTTPS", async () => {
+      const noHsts = await startServer({ env: { COSWAIFUS_HSTS: "0" } });
       try {
         const res = await api(noHsts, "POST", "/api/admin/login", {
           headers: { "x-forwarded-proto": "https" },
@@ -373,7 +374,7 @@ test("login throttling blocks wrong passwords only and is per client IP", async 
 });
 
 test("OG cards: shared fallback for unknown slugs and a per-IP rate limit", async () => {
-  const server = await startServer({ env: { UMBRA_OG_RATE_MAX: "5", UMBRA_OG_RATE_WINDOW_SECONDS: "60" } });
+  const server = await startServer({ env: { COSWAIFUS_OG_RATE_MAX: "5", COSWAIFUS_OG_RATE_WINDOW_SECONDS: "60" } });
   try {
     const first = await api(server, "GET", "/og/tag/never-heard-of-it.png");
     const second = await api(server, "GET", "/og/tag/totally-different-slug.png");
@@ -408,7 +409,7 @@ test("an interrupted restore is rolled back on the next boot", async () => {
     const cookie = cookieFromResponse(login);
     const csrf = login.json.csrfToken;
     const created = await api(first, "POST", "/api/works", {
-      headers: { cookie, "x-umbra-csrf": csrf },
+      headers: { cookie, "x-coswaifus-csrf": csrf },
       body: { title: "Original Work", creator: "Nyx", tier: "innocent" },
     });
     assert.equal(created.status, 201, created.text);
@@ -444,4 +445,81 @@ test("an interrupted restore is rolled back on the next boot", async () => {
   } finally {
     await second.stop();
   }
+});
+
+test("frontend identifiers: canonical keys, classes and legacy migration", async () => {
+  const storage = await import("../src/archive/archiveStorage.ts");
+  assert.equal(storage.CATALOG_STORAGE_KEY, "coswaifus:archive:catalog");
+  assert.equal(storage.FAVORITES_STORAGE_KEY, "coswaifus:archive:favorites");
+  assert.equal(storage.SESSION_STORAGE_KEY, "coswaifus:archive:session");
+  assert.equal(storage.AGE_OK_STORAGE_KEY, "coswaifus:archive:age-ok");
+  assert.equal(storage.LEGACY_FAVORITES_STORAGE_KEY, "umbra:archive:favorites");
+  assert.equal(storage.LEGACY_AGE_OK_STORAGE_KEY, "umbra:archive:age-ok");
+
+  const map = new Map();
+  const fakeStorage = {
+    getItem: (key) => (map.has(key) ? map.get(key) : null),
+    setItem: (key, value) => map.set(key, String(value)),
+    removeItem: (key) => map.delete(key),
+    clear: () => map.clear(),
+    key: (index) => [...map.keys()][index] ?? null,
+    get length() {
+      return map.size;
+    },
+  };
+  const previousWindow = globalThis.window;
+  globalThis.window = { localStorage: fakeStorage };
+  try {
+    map.set(storage.LEGACY_FAVORITES_STORAGE_KEY, JSON.stringify(["work-1"]));
+    assert.equal(
+      storage.readStorageItem(storage.FAVORITES_STORAGE_KEY, storage.LEGACY_FAVORITES_STORAGE_KEY),
+      JSON.stringify(["work-1"]),
+    );
+    assert.equal(map.get(storage.FAVORITES_STORAGE_KEY), JSON.stringify(["work-1"]), "legacy read migrates to canonical key");
+
+    storage.writeStorageItem(
+      storage.FAVORITES_STORAGE_KEY,
+      storage.LEGACY_FAVORITES_STORAGE_KEY,
+      JSON.stringify(["work-1", "work-2"]),
+    );
+    assert.equal(map.get(storage.FAVORITES_STORAGE_KEY), JSON.stringify(["work-1", "work-2"]));
+    assert.equal(map.has(storage.LEGACY_FAVORITES_STORAGE_KEY), false, "writing clears legacy key");
+
+    map.set(storage.LEGACY_AGE_OK_STORAGE_KEY, JSON.stringify({ ok: true, at: "2026-01-01T00:00:00.000Z" }));
+    assert.equal(
+      storage.readStorageItem(storage.AGE_OK_STORAGE_KEY, storage.LEGACY_AGE_OK_STORAGE_KEY),
+      JSON.stringify({ ok: true, at: "2026-01-01T00:00:00.000Z" }),
+    );
+    assert.ok(map.has(storage.AGE_OK_STORAGE_KEY));
+
+    map.set(storage.LEGACY_SESSION_STORAGE_KEY, JSON.stringify({ email: "ada@example.com", name: "Ada" }));
+    assert.equal(
+      storage.readStorageItem(storage.SESSION_STORAGE_KEY, storage.LEGACY_SESSION_STORAGE_KEY),
+      JSON.stringify({ email: "ada@example.com", name: "Ada" }),
+    );
+    storage.removeStorageItem(storage.SESSION_STORAGE_KEY, storage.LEGACY_SESSION_STORAGE_KEY);
+    assert.equal(map.has(storage.SESSION_STORAGE_KEY), false);
+    assert.equal(map.has(storage.LEGACY_SESSION_STORAGE_KEY), false);
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
+
+  const seo = await fs.readFile(path.join(REPO_ROOT, "src/archive/ArchiveSeo.tsx"), "utf8");
+  assert.match(seo, /const JSONLD_ID = "coswaifus-seo-jsonld"/);
+  assert.match(seo, /LEGACY_JSONLD_ID = "umbra-seo-jsonld"/);
+  assert.match(seo, /script#\$\{JSONLD_ID\}, script#\$\{LEGACY_JSONLD_ID\}/);
+
+  const api = await fs.readFile(path.join(REPO_ROOT, "src/archive/archiveApi.ts"), "utf8");
+  assert.match(api, /export const CSRF_HEADER = "x-coswaifus-csrf"/);
+  assert.match(api, /export const LEGACY_CSRF_HEADER = "x-umbra-csrf"/);
+  assert.match(api, /coswaifus-backup-\$\{timestampForFilename\(\)\}\.zip/);
+
+  const layout = await fs.readFile(path.join(REPO_ROOT, "src/archive/ArchiveLayout.tsx"), "utf8");
+  assert.match(layout, /className="coswaifus umbra"/);
+  const icons = await fs.readFile(path.join(REPO_ROOT, "src/archive/ArchiveIcons.tsx"), "utf8");
+  assert.match(icons, /export function CoswaifusMark/);
+  assert.match(icons, /export const UmbraMark = CoswaifusMark/);
+  const css = await fs.readFile(path.join(REPO_ROOT, "src/styles/archive.css"), "utf8");
+  assert.match(css, /:is\(\.coswaifus, \.umbra\)/);
 });

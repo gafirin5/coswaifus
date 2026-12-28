@@ -42,7 +42,7 @@
  * implements the CRUD operations the Express server needs
  * (/api/catalog, /api/works, /api/works/:id, /api/collections/*, photo CRUD +
  * reorder, tags/work_tags/collection_tags sync). Media files are still stored
- * locally under `<UMBRA_STORAGE_DIR>/media`; only the catalog metadata lives
+ * locally under `<COSWAIFUS_STORAGE_DIR>/media` (legacy `UMBRA_STORAGE_DIR`); only the catalog metadata lives
  * in Postgres. Default driver remains the local `catalog.json` driver unchanged.
  */
 
@@ -58,6 +58,7 @@ import {
   StorageError,
 } from "./storage.mjs";
 import { publicWork, publicCollection, deriveCatalog, mediaPublicUrl } from "./projections.mjs";
+import { readEnv } from "./env.mjs";
 
 const EXT_BY_MIME = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif", avif: "image/avif" };
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,79}$/;
@@ -138,16 +139,17 @@ function assertCollectionExists(collections, slug) {
 }
 
 export function loadDataDriver(env = process.env) {
-  const driver = String(env.UMBRA_DATA_DRIVER || "local").trim().toLowerCase();
+  const driver = String(readEnv(env, "DATA_DRIVER") || "local").trim().toLowerCase();
   if (driver === "local" || driver === "") return "local";
   if (driver === "supabase") return "supabase";
-  throw new SupabaseConfigError(`Unsupported UMBRA_DATA_DRIVER "${driver}" (expected local or supabase)`);
+  throw new SupabaseConfigError(`Unsupported COSWAIFUS_DATA_DRIVER "${driver}" (expected local or supabase)`);
 }
 
 export function loadSupabaseConfig(env = process.env) {
-  if (String(env.UMBRA_DATA_DRIVER || "").trim().toLowerCase() !== "supabase") return null;
-  const fileDir = path.resolve(String(env.UMBRA_STORAGE_DIR || "./storage"));
-  const fileCandidates = env.UMBRA_SUPABASE_CONFIG ? [env.UMBRA_SUPABASE_CONFIG] : [];
+  if (String(readEnv(env, "DATA_DRIVER") || "").trim().toLowerCase() !== "supabase") return null;
+  const fileDir = path.resolve(String(readEnv(env, "STORAGE_DIR") || "./storage"));
+  const supabaseConfigPath = readEnv(env, "SUPABASE_CONFIG");
+  const fileCandidates = supabaseConfigPath ? [supabaseConfigPath] : [];
   let fromFile = null;
   for (const p of fileCandidates) {
     try {
@@ -157,19 +159,27 @@ export function loadSupabaseConfig(env = process.env) {
       throw new SupabaseConfigError(err?.message ?? "Supabase config file is invalid");
     }
   }
-  const url = (fromFile && (fromFile.url || fromFile.SUPABASE_URL)) || env.SUPABASE_URL || "";
+  const url =
+    (fromFile && (fromFile.url || fromFile.SUPABASE_URL)) ||
+    readEnv(env, "SUPABASE_URL", ["SUPABASE_URL"]) ||
+    "";
   const serviceRoleKey =
-    (fromFile && (fromFile.serviceRoleKey || fromFile.SUPABASE_SERVICE_ROLE_KEY)) || env.SUPABASE_SERVICE_ROLE_KEY || "";
-  const anonKey = (fromFile && fromFile.anonKey) || env.SUPABASE_ANON_KEY || "";
+    (fromFile && (fromFile.serviceRoleKey || fromFile.SUPABASE_SERVICE_ROLE_KEY)) ||
+    readEnv(env, "SUPABASE_SERVICE_ROLE_KEY", ["SUPABASE_SERVICE_ROLE_KEY"]) ||
+    "";
+  const anonKey =
+    (fromFile && fromFile.anonKey) ||
+    readEnv(env, "SUPABASE_ANON_KEY", ["SUPABASE_ANON_KEY"]) ||
+    "";
 
   if (!String(url).trim()) {
     throw new SupabaseConfigError(
-      "UMBRA_DATA_DRIVER=supabase requires a Supabase project URL (SUPABASE_URL or <storage>/supabase.json)",
+      "COSWAIFUS_DATA_DRIVER=supabase requires a Supabase project URL (COSWAIFUS_SUPABASE_URL, legacy SUPABASE_URL, or <storage>/supabase.json)",
     );
   }
   if (!String(serviceRoleKey).trim()) {
     throw new SupabaseConfigError(
-      "UMBRA_DATA_DRIVER=supabase requires the Supabase service role key (SUPABASE_SERVICE_ROLE_KEY or <storage>/supabase.json)",
+      "COSWAIFUS_DATA_DRIVER=supabase requires the Supabase service role key (COSWAIFUS_SUPABASE_SERVICE_ROLE_KEY, legacy SUPABASE_SERVICE_ROLE_KEY, or <storage>/supabase.json)",
     );
   }
   const config = { url: String(url).replace(/\/+$/, ""), serviceRoleKey: String(serviceRoleKey) };

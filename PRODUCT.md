@@ -29,7 +29,7 @@ quiet typography, and deliberate empty states instead of a generic media grid.
 One Node process (`server/index.mjs`) serves the built Vite + React SPA from
 `dist/`, the JSON API under `/api`, uploaded media under `/media`, and dynamic
 SEO endpoints (`/robots.txt`, `/sitemap.xml`, `/og/*`). The catalog and media
-live in `UMBRA_STORAGE_DIR` (default `./storage`); originals and variants can
+live in `COSWAIFUS_STORAGE_DIR` (default `./storage`); originals and variants can
 instead be kept in R2/S3 object storage. Favorites, the local demo session and
 the age-gate acknowledgement live in the browser's `localStorage`; admin
 publishing uses an `HttpOnly` session cookie plus a CSRF token.
@@ -48,9 +48,9 @@ publishing uses an `HttpOnly` session cookie plus a CSRF token.
   admin password, CSRF-checked cookie sessions and per-IP login throttling.
 - Automatic scheduled backups and a manual backup download endpoint.
 - No third-party text, branding, trackers or external media hotlinks.
-- Local demo state only for browsing: `umbra:archive:favorites`,
-  `umbra:archive:session`, `umbra:archive:age-ok`, and an optional
-  `umbra:archive:catalog` override for tests/fixtures (never written by the app).
+- Local demo state only for browsing: `coswaifus:archive:favorites`,
+  `coswaifus:archive:session`, `coswaifus:archive:age-ok`, and an optional
+  `coswaifus:archive:catalog` override for tests/fixtures (never written by the app).
 - Security headers (CSP, frame denial, COOP, Permissions-Policy, HSTS over
   HTTPS) are sent by the server; `/media/*` is served under a locked-down CSP
   with `sandbox`.

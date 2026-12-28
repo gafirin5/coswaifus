@@ -2,11 +2,11 @@
  * Offsite backup upload tests for Coswaifus Archive.
  *
  * Spawns the real server (server/index.mjs) on an ephemeral port with a
- * throwaway UMBRA_STORAGE_DIR pointed at an in-process mock S3 endpoint
- * (SigV4 verified). Media storage stays local (UMBRA_STORAGE_DRIVER=local)
- * while the offsite destination is driven by UMBRA_BACKUP_OFFSITE_DRIVER=s3
+ * throwaway COSWAIFUS_STORAGE_DIR pointed at an in-process mock S3 endpoint
+ * (SigV4 verified). Media storage stays local (COSWAIFUS_STORAGE_DRIVER=local)
+ * while the offsite destination is driven by COSWAIFUS_BACKUP_OFFSITE_DRIVER=s3
  * backed by S3_BACKUP_* env vars pointing to the mock bucket umbra-offsite-test.
- * Automatic backups are enabled with a tiny interval (2 s) so UMBRA_BACKUP_ON_START=0.
+ * Automatic backups are enabled with a tiny interval (2 s) so COSWAIFUS_BACKUP_ON_START=0.
  * The live 5173/4173 servers and tunnels are never started or touched.
  *
  * Run with:  node --test scripts/test-backup-offsite.mjs
@@ -209,13 +209,13 @@ async function startServer({ storage, env = {} } = {}) {
   const storageDir = storage ?? path.join(await makeTempDir(), "storage");
   const clean = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (!key.startsWith("UMBRA_") && key !== "PORT") clean[key] = value;
+    if (!key.startsWith("COSWAIFUS_") && !key.startsWith("UMBRA_") && key !== "PORT") clean[key] = value;
   }
   const childEnv = {
     ...clean,
     PORT: String(port),
-    UMBRA_STORAGE_DIR: storageDir,
-    UMBRA_ADMIN_PASSWORD: TEST_ADMIN_PASSWORD,
+    COSWAIFUS_STORAGE_DIR: storageDir,
+    COSWAIFUS_ADMIN_PASSWORD: TEST_ADMIN_PASSWORD,
     ...env,
   };
   const child = spawn(process.execPath, ["server/index.mjs"], {
@@ -283,7 +283,7 @@ async function loginSafe(server, serverLog) {
 async function api(server, method, urlPath, { cookie, csrf, body } = {}) {
   const headers = {};
   if (cookie) headers.Cookie = cookie;
-  if (csrf && method !== "GET") headers["x-umbra-csrf"] = csrf;
+  if (csrf && method !== "GET") headers["x-coswaifus-csrf"] = csrf;
   return fetch(`${server.base}${urlPath}`, {
     method,
     headers: body ? { "content-type": "application/json", ...headers } : headers,
@@ -296,11 +296,11 @@ test("offsite disabled by default makes zero remote calls", async () => {
   try {
     const { server, log: serverLog } = await startServer({
       env: {
-        UMBRA_ADMIN_PASSWORD: TEST_ADMIN_PASSWORD,
-        UMBRA_BACKUP_ENABLED: "1",
-        UMBRA_BACKUP_INTERVAL_SECONDS: "2",
-        UMBRA_BACKUP_ON_START: "0",
-        UMBRA_BACKUP_DEDUPE: "0",
+        COSWAIFUS_ADMIN_PASSWORD: TEST_ADMIN_PASSWORD,
+        COSWAIFUS_BACKUP_ENABLED: "1",
+        COSWAIFUS_BACKUP_INTERVAL_SECONDS: "2",
+        COSWAIFUS_BACKUP_ON_START: "0",
+        COSWAIFUS_BACKUP_DEDUPE: "0",
       },
     });
     try {
@@ -329,14 +329,14 @@ test("manual POST uploads snapshot ZIP under the offsite prefix with retention",
   try {
     const { server, log: serverLog } = await startServer({
       env: {
-        UMBRA_ADMIN_PASSWORD: TEST_ADMIN_PASSWORD,
-        UMBRA_BACKUP_ENABLED: "1",
-        UMBRA_BACKUP_INTERVAL_SECONDS: "2",
-        UMBRA_BACKUP_ON_START: "0",
-        UMBRA_BACKUP_DEDUPE: "0",
-        UMBRA_BACKUP_OFFSITE: "1",
-        UMBRA_BACKUP_OFFSITE_KEEP: "2",
-        UMBRA_BACKUP_OFFSITE_DRIVER: "s3",
+        COSWAIFUS_ADMIN_PASSWORD: TEST_ADMIN_PASSWORD,
+        COSWAIFUS_BACKUP_ENABLED: "1",
+        COSWAIFUS_BACKUP_INTERVAL_SECONDS: "2",
+        COSWAIFUS_BACKUP_ON_START: "0",
+        COSWAIFUS_BACKUP_DEDUPE: "0",
+        COSWAIFUS_BACKUP_OFFSITE: "1",
+        COSWAIFUS_BACKUP_OFFSITE_KEEP: "2",
+        COSWAIFUS_BACKUP_OFFSITE_DRIVER: "s3",
         S3_BACKUP_ACCOUNT_ID: "ACCOUNTIDTEST",
         S3_BACKUP_BUCKET: OFFSITE_BUCKET,
         S3_BACKUP_ACCESS_KEY_ID: AK,
@@ -351,27 +351,27 @@ test("manual POST uploads snapshot ZIP under the offsite prefix with retention",
       // create a remote non-snapshot object that must survive pruning
       const { createObjectStore, loadOffsiteObjectStoreConfig } = await import("../server/object-store.mjs");
       const cfg = loadOffsiteObjectStoreConfig({
-        UMBRA_BACKUP_OFFSITE_DRIVER: "s3",
+        COSWAIFUS_BACKUP_OFFSITE_DRIVER: "s3",
         S3_BACKUP_BUCKET: OFFSITE_BUCKET,
         S3_BACKUP_ACCESS_KEY_ID: AK,
         S3_BACKUP_SECRET_ACCESS_KEY: SK,
         S3_BACKUP_ENDPOINT: mock.endpoint,
         S3_BACKUP_REGION: REGION,
-        UMBRA_STORAGE_DIR: server.storage,
+        COSWAIFUS_STORAGE_DIR: server.storage,
       });
       const store = createObjectStore(cfg);
       await store.put("other/notes.txt", "keep me", { contentType: "text/plain" });
       const post = await api(server, "POST", "/api/backups", { cookie, csrf });
       assert.equal(post.status, 201, "manual snapshot with offsite enabled");
       const postBody = await post.json();
-      assert.ok(postBody.backup && /^umbra-backup-\d{8}-\d{6}\.zip$/.test(postBody.backup.file));
+      assert.ok(postBody.backup && /^coswaifus-backup-\d{8}-\d{6}\.zip$/.test(postBody.backup.file));
       const list = await api(server, "GET", "/api/backups", { cookie });
       const json = await list.json();
       assert.equal(json.offsite.enabled, true);
       assert.equal(json.offsite.prefix, "backups");
       assert.equal(json.offsite.keep, 2);
       assert.equal(json.offsite.lastUpload.ok, true);
-      assert.match(json.offsite.lastUpload.file, /^umbra-backup-\d{8}-\d{6}\.zip$/);
+      assert.match(json.offsite.lastUpload.file, /^coswaifus-backup-\d{8}-\d{6}\.zip$/);
       const keys = [...mock.objects.keys()];
       assert.ok(keys.some((k) => k.startsWith("backups/")), "offsite ZIP must be uploaded under backups/ prefix");
       // non-matching object preserved
@@ -403,13 +403,13 @@ test("offsite upload failure does not fail local snapshot", async () => {
     mock.setFault({ status: 500, code: "InternalError", message: "mock outage" });
     const { server, log: serverLog } = await startServer({
       env: {
-        UMBRA_ADMIN_PASSWORD: TEST_ADMIN_PASSWORD,
-        UMBRA_BACKUP_ENABLED: "1",
-        UMBRA_BACKUP_INTERVAL_SECONDS: "2",
-        UMBRA_BACKUP_ON_START: "0",
-        UMBRA_BACKUP_DEDUPE: "0",
-        UMBRA_BACKUP_OFFSITE: "1",
-        UMBRA_BACKUP_OFFSITE_DRIVER: "s3",
+        COSWAIFUS_ADMIN_PASSWORD: TEST_ADMIN_PASSWORD,
+        COSWAIFUS_BACKUP_ENABLED: "1",
+        COSWAIFUS_BACKUP_INTERVAL_SECONDS: "2",
+        COSWAIFUS_BACKUP_ON_START: "0",
+        COSWAIFUS_BACKUP_DEDUPE: "0",
+        COSWAIFUS_BACKUP_OFFSITE: "1",
+        COSWAIFUS_BACKUP_OFFSITE_DRIVER: "s3",
         S3_BACKUP_BUCKET: OFFSITE_BUCKET,
         S3_BACKUP_ACCESS_KEY_ID: AK,
         S3_BACKUP_SECRET_ACCESS_KEY: SK,
@@ -439,12 +439,12 @@ test("server logs never contain offsite credentials", async () => {
   try {
     const { server, log: serverLog } = await startServer({
       env: {
-        UMBRA_ADMIN_PASSWORD: TEST_ADMIN_PASSWORD,
-        UMBRA_BACKUP_ENABLED: "1",
-        UMBRA_BACKUP_INTERVAL_SECONDS: "2",
-        UMBRA_BACKUP_ON_START: "0",
-        UMBRA_BACKUP_OFFSITE: "1",
-        UMBRA_BACKUP_OFFSITE_DRIVER: "s3",
+        COSWAIFUS_ADMIN_PASSWORD: TEST_ADMIN_PASSWORD,
+        COSWAIFUS_BACKUP_ENABLED: "1",
+        COSWAIFUS_BACKUP_INTERVAL_SECONDS: "2",
+        COSWAIFUS_BACKUP_ON_START: "0",
+        COSWAIFUS_BACKUP_OFFSITE: "1",
+        COSWAIFUS_BACKUP_OFFSITE_DRIVER: "s3",
         S3_BACKUP_BUCKET: OFFSITE_BUCKET,
         S3_BACKUP_ACCESS_KEY_ID: AK,
         S3_BACKUP_SECRET_ACCESS_KEY: SK,
@@ -472,12 +472,12 @@ test("anonymous requests are rejected for backups and offsite list", async () =>
   try {
     const { server, log: serverLog } = await startServer({
       env: {
-        UMBRA_ADMIN_PASSWORD: TEST_ADMIN_PASSWORD,
-        UMBRA_BACKUP_ENABLED: "1",
-        UMBRA_BACKUP_INTERVAL_SECONDS: "2",
-        UMBRA_BACKUP_ON_START: "0",
-        UMBRA_BACKUP_OFFSITE: "1",
-        UMBRA_BACKUP_OFFSITE_DRIVER: "s3",
+        COSWAIFUS_ADMIN_PASSWORD: TEST_ADMIN_PASSWORD,
+        COSWAIFUS_BACKUP_ENABLED: "1",
+        COSWAIFUS_BACKUP_INTERVAL_SECONDS: "2",
+        COSWAIFUS_BACKUP_ON_START: "0",
+        COSWAIFUS_BACKUP_OFFSITE: "1",
+        COSWAIFUS_BACKUP_OFFSITE_DRIVER: "s3",
         S3_BACKUP_BUCKET: OFFSITE_BUCKET,
         S3_BACKUP_ACCESS_KEY_ID: AK,
         S3_BACKUP_SECRET_ACCESS_KEY: SK,

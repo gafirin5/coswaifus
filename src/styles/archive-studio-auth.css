@@ -1,6 +1,6 @@
 /* ==========================================================================
    Coswaifus Archive - studio sign-in gate
-   Shares the .umbra / .u-* tokens and atoms with the rest of the site so the
+   Shares the .coswaifus (legacy .umbra) / .u-* tokens and atoms with the rest of the site so the
    login screen looks like the archive itself. Scoped with a `us-auth` prefix.
    ========================================================================== */
 

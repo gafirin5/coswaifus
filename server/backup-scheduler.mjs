@@ -3,20 +3,21 @@
  *
  * A snapshot is a ZIP built by the same builder as GET /api/backup
  * (catalog.json + referenced media/ originals and variants), written to
- * `<backupDir>/umbra-backup-<YYYYMMDD-HHMMSS>.zip` via temp file + rename.
+ * `<backupDir>/coswaifus-backup-<YYYYMMDD-HHMMSS>.zip` via temp file + rename
+ * (legacy `umbra-backup-*.zip` files remain listed, restorable and pruned).
  * Only files referenced by the catalog are included, so the backup directory
  * itself is never archived recursively.
  *
- * Env (read once at startup):
- *   UMBRA_BACKUP_ENABLED            "0"/"false"/"no"/"off" disables (default 1)
- *   UMBRA_BACKUP_DIR                default <UMBRA_STORAGE_DIR>/backups
- *   UMBRA_BACKUP_INTERVAL_HOURS     default 24
- *   UMBRA_BACKUP_INTERVAL_SECONDS   optional override (tests), wins over hours
- *   UMBRA_BACKUP_KEEP               recent auto snapshots to keep (default 7)
- *   UMBRA_BACKUP_ON_START           "0" to skip the startup snapshot (default 1)
- *   UMBRA_BACKUP_DEDUPE             "0" to disable skip-if-unchanged (default 1)
+ * Env (read once at startup; canonical COSWAIFUS_* names, legacy UMBRA_*):
+ *   COSWAIFUS_BACKUP_ENABLED            "0"/"false"/"no"/"off" disables (default 1)
+ *   COSWAIFUS_BACKUP_DIR                default <COSWAIFUS_STORAGE_DIR>/backups
+ *   COSWAIFUS_BACKUP_INTERVAL_HOURS     default 24
+ *   COSWAIFUS_BACKUP_INTERVAL_SECONDS   optional override (tests), wins over hours
+ *   COSWAIFUS_BACKUP_KEEP               recent auto snapshots to keep (default 7)
+ *   COSWAIFUS_BACKUP_ON_START           "0" to skip the startup snapshot (default 1)
+ *   COSWAIFUS_BACKUP_DEDUPE             "0" to disable skip-if-unchanged (default 1)
  *
- * Errors are logged as `[umbra-backup] ...` and never crash the server.
+ * Errors are logged as `[coswaifus-backup] ...` and never crash the server.
  */
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -27,9 +28,10 @@ import {
   writeBackupArchive,
 } from "./backup.mjs";
 import { createObjectStore, loadOffsiteObjectStoreConfig, normalizePrefix } from "./object-store.mjs";
+import { readEnv } from "./env.mjs";
 
-export const AUTO_BACKUP_FILE_RE = /^umbra-backup-\d{8}-\d{6}(?:-\d+)?\.zip$/;
-const BACKUP_TMP_RE = /^\.umbra-backup-.*\.tmp$/;
+export const AUTO_BACKUP_FILE_RE = /^(?:coswaifus|umbra)-backup-\d{8}-\d{6}(?:-\d+)?\.zip$/;
+const BACKUP_TMP_RE = /^\.(?:coswaifus|umbra)-backup-.*\.tmp$/;
 
 export const OFFSITE_PREFIX_DEFAULT = "backups";
 export const OFFSITE_KEEP_DEFAULT = 7;
@@ -74,46 +76,51 @@ export function createSerialQueue() {
 
 export function resolveBackupConfig({ env = process.env, root, storageDir }) {
   const warnings = [];
-  const enabled = parseBool(env.UMBRA_BACKUP_ENABLED, true);
+  const enabled = parseBool(readEnv(env, "BACKUP_ENABLED"), true);
 
-  let intervalHours = parsePositiveNumber(env.UMBRA_BACKUP_INTERVAL_HOURS);
+  const rawIntervalHours = readEnv(env, "BACKUP_INTERVAL_HOURS");
+  let intervalHours = parsePositiveNumber(rawIntervalHours);
   if (intervalHours === null) {
-    if (env.UMBRA_BACKUP_INTERVAL_HOURS !== undefined && String(env.UMBRA_BACKUP_INTERVAL_HOURS).trim() !== "") {
+    if (rawIntervalHours !== undefined) {
       warnings.push(
-        `invalid UMBRA_BACKUP_INTERVAL_HOURS='${env.UMBRA_BACKUP_INTERVAL_HOURS}', using ${DEFAULT_INTERVAL_HOURS}`,
+        `invalid COSWAIFUS_BACKUP_INTERVAL_HOURS='${rawIntervalHours}', using ${DEFAULT_INTERVAL_HOURS}`,
       );
     }
     intervalHours = DEFAULT_INTERVAL_HOURS;
   }
 
   let intervalSeconds = intervalHours * 3600;
-  const secondsOverride = parsePositiveNumber(env.UMBRA_BACKUP_INTERVAL_SECONDS);
+  const secondsOverride = parsePositiveNumber(readEnv(env, "BACKUP_INTERVAL_SECONDS"));
   if (secondsOverride !== null) {
     intervalSeconds = Math.max(1, secondsOverride);
     intervalHours = intervalSeconds / 3600;
   }
 
-  let keep = parseKeep(env.UMBRA_BACKUP_KEEP);
+  const rawKeep = readEnv(env, "BACKUP_KEEP");
+  let keep = parseKeep(rawKeep);
   if (keep === null) {
-    if (env.UMBRA_BACKUP_KEEP !== undefined && String(env.UMBRA_BACKUP_KEEP).trim() !== "") {
-      warnings.push(`invalid UMBRA_BACKUP_KEEP='${env.UMBRA_BACKUP_KEEP}', using ${DEFAULT_KEEP}`);
+    if (rawKeep !== undefined) {
+      warnings.push(`invalid COSWAIFUS_BACKUP_KEEP='${rawKeep}', using ${DEFAULT_KEEP}`);
     }
     keep = DEFAULT_KEEP;
   }
 
-  const rawDir = (env.UMBRA_BACKUP_DIR || "").trim();
+  const rawDir = (readEnv(env, "BACKUP_DIR") || "").trim();
   const dir = rawDir ? path.resolve(root, rawDir) : path.join(storageDir, "backups");
 
-  const onStart = parseBool(env.UMBRA_BACKUP_ON_START, true);
-  const dedupe = parseBool(env.UMBRA_BACKUP_DEDUPE, true);
+  const onStart = parseBool(readEnv(env, "BACKUP_ON_START"), true);
+  const dedupe = parseBool(readEnv(env, "BACKUP_DEDUPE"), true);
 
   return { enabled, dir, intervalHours, intervalSeconds, keep, onStart, dedupe, warnings };
 }
 
 export function resolveOffsiteBackupConfig({ env = process.env, keep = DEFAULT_KEEP } = {}) {
-  const enabled = parseBool(env.UMBRA_BACKUP_OFFSITE, false);
-  const prefix = normalizePrefix(env.UMBRA_BACKUP_OFFSITE_PREFIX || OFFSITE_PREFIX_DEFAULT, "UMBRA_BACKUP_OFFSITE_PREFIX");
-  let offsiteKeep = parseKeep(env.UMBRA_BACKUP_OFFSITE_KEEP);
+  const enabled = parseBool(readEnv(env, "BACKUP_OFFSITE"), false);
+  const prefix = normalizePrefix(
+    readEnv(env, "BACKUP_OFFSITE_PREFIX") || OFFSITE_PREFIX_DEFAULT,
+    "COSWAIFUS_BACKUP_OFFSITE_PREFIX",
+  );
+  let offsiteKeep = parseKeep(readEnv(env, "BACKUP_OFFSITE_KEEP"));
   if (offsiteKeep === null) offsiteKeep = keep ?? OFFSITE_KEEP_DEFAULT;
   return {
     enabled,
@@ -135,8 +142,8 @@ export function createBackupScheduler({
   offsiteStore = null,
 }) {
   const config = resolveBackupConfig({ env, root, storageDir });
-  const logLine = (message) => log.log(`[umbra-backup] ${message}`);
-  const logWarn = (message) => log.warn(`[umbra-backup] ${message}`);
+  const logLine = (message) => log.log(`[coswaifus-backup] ${message}`);
+  const logWarn = (message) => log.warn(`[coswaifus-backup] ${message}`);
 
   let timer = null;
   let stopped = false;
@@ -145,7 +152,7 @@ export function createBackupScheduler({
   let lastFile = null;
   let inFlight = Promise.resolve();
 
-  const offsiteExplicit = parseBool(env.UMBRA_BACKUP_OFFSITE, false);
+  const offsiteExplicit = parseBool(readEnv(env, "BACKUP_OFFSITE"), false);
   const resolvedOffsite = offsiteExplicit
     ? resolveOffsiteBackupConfig({ env, keep: config.keep })
     : { enabled: false, prefix: OFFSITE_PREFIX_DEFAULT, keep: OFFSITE_KEEP_DEFAULT, config: null };
@@ -241,7 +248,7 @@ export function createBackupScheduler({
     const stamp = backupTimestamp(new Date()).replace(/^(\d{8})T(\d{6})Z$/, "$1-$2");
     for (let attempt = 0; attempt < 1000; attempt += 1) {
       const suffix = attempt === 0 ? "" : `-${attempt + 1}`;
-      const file = `umbra-backup-${stamp}${suffix}.zip`;
+      const file = `coswaifus-backup-${stamp}${suffix}.zip`;
       try {
         await fs.access(path.join(config.dir, file));
       } catch {
@@ -330,7 +337,7 @@ export function createBackupScheduler({
     } catch (err) {
       const error = err && err.code ? `${err.code}` : err && err.message ? err.message : "upload failed";
       offsiteState.lastUpload = { file, bytes: buffer.length, at, ok: false, error };
-      logWarn(`[umbra-backup] offsite upload failed for ${file}: ${error}`);
+      logWarn(`offsite upload failed for ${file}: ${error}`);
     }
   }
 
@@ -437,7 +444,7 @@ export function createBackupScheduler({
     stopped = false;
     for (const warning of config.warnings) logWarn(warning);
     if (!config.enabled) {
-      logLine("automatic backups disabled (UMBRA_BACKUP_ENABLED)");
+      logLine("automatic backups disabled (COSWAIFUS_BACKUP_ENABLED)");
       return;
     }
     const every =

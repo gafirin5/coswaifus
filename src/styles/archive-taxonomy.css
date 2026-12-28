@@ -1,7 +1,7 @@
 /* ==========================================================================
    Coswaifus Archive - taxonomy detail profiles
    (/cosplayers/:slug, /characters/:slug, /tags/:slug)
-   Scoped under .umbra with a `ut-` prefix. Reuses the shared tokens and atoms
+   Scoped under .coswaifus (legacy .umbra) with a `ut-` prefix. Reuses the shared tokens and atoms
    from archive.css (--u-*, .u-dir-*, .u-filterbar, .u-grid, .u-pagination,
    .u-dir-empty ...) and adds only the profile-specific pieces: the framed
    cover plate, stat strip, cross-link panels and the not-found state.

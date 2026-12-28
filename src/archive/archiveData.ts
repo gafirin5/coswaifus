@@ -112,9 +112,18 @@ export const TIER_FILTERS: { id: TierFilter; label: string }[] = [
 ];
 
 /* localStorage keys shared with the store and (temporary) verification fixtures. */
-export const CATALOG_STORAGE_KEY = "umbra:archive:catalog";
-export const FAVORITES_STORAGE_KEY = "umbra:archive:favorites";
-export const SESSION_STORAGE_KEY = "umbra:archive:session";
+export {
+  AGE_OK_STORAGE_KEY,
+  CATALOG_REVISION_KEY,
+  CATALOG_STORAGE_KEY,
+  FAVORITES_STORAGE_KEY,
+  LEGACY_AGE_OK_STORAGE_KEY,
+  LEGACY_CATALOG_REVISION_KEY,
+  LEGACY_CATALOG_STORAGE_KEY,
+  LEGACY_FAVORITES_STORAGE_KEY,
+  LEGACY_SESSION_STORAGE_KEY,
+  SESSION_STORAGE_KEY,
+} from "./archiveStorage";
 
 /*
  * The archive is intentionally empty for now. These document lists are the

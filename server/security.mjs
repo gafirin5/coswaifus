@@ -8,6 +8,8 @@
  *   X-Forwarded-* when the deployment explicitly opts in.
  */
 
+import { readEnv } from "./env.mjs";
+
 export const DEFAULT_PLACEHOLDER_ORIGIN =
   "https://5173-agrfd4r2h3vu7sblwthpo6miky.instabox.tech";
 
@@ -59,7 +61,7 @@ export function parseTrustProxy(raw) {
 }
 
 export function resolvePublicUrl(env = process.env) {
-  const configured = normalizeOrigin(env.UMBRA_PUBLIC_URL || env.PUBLIC_URL);
+  const configured = normalizeOrigin(readEnv(env, "PUBLIC_URL", ["PUBLIC_URL"]));
   if (configured) return configured;
   return DEFAULT_PLACEHOLDER_ORIGIN;
 }
@@ -142,7 +144,7 @@ export function createMediaSecurityHeaders() {
 }
 
 export function resolveMediaOrigins(env = process.env) {
-  const list = String(env.UMBRA_MEDIA_ORIGINS || env.UMBRA_CSP_IMG_ORIGINS || "")
+  const list = String(readEnv(env, "MEDIA_ORIGINS") || readEnv(env, "CSP_IMG_ORIGINS") || "")
     .split(/[\s,]+/)
     .map((entry) => entry.trim())
     .filter(Boolean);
@@ -156,10 +158,10 @@ export function resolveMediaOrigins(env = process.env) {
 
 export function securityConfig(env = process.env) {
   return {
-    trustProxy: parseTrustProxy(env.UMBRA_TRUST_PROXY),
-    hsts: parseBool(env.UMBRA_HSTS, true),
-    ogRateMax: parsePositiveInt(env.UMBRA_OG_RATE_MAX, 60),
-    ogRateWindowMs: Math.max(1000, parsePositiveInt(env.UMBRA_OG_RATE_WINDOW_SECONDS, 60) * 1000),
+    trustProxy: parseTrustProxy(readEnv(env, "TRUST_PROXY")),
+    hsts: parseBool(readEnv(env, "HSTS"), true),
+    ogRateMax: parsePositiveInt(readEnv(env, "OG_RATE_MAX"), 60),
+    ogRateWindowMs: Math.max(1000, parsePositiveInt(readEnv(env, "OG_RATE_WINDOW_SECONDS"), 60) * 1000),
     publicUrl: resolvePublicUrl(env),
     mediaOrigins: resolveMediaOrigins(env),
   };

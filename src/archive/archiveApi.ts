@@ -13,6 +13,11 @@ import type {
   PhotoVariantTier,
   Tier,
 } from "./archiveData";
+import {
+  CATALOG_REVISION_KEY,
+  LEGACY_CATALOG_REVISION_KEY,
+  writeStorageItem,
+} from "./archiveStorage";
 
 export type {
   ArchiveCatalog,
@@ -24,10 +29,15 @@ export type {
   Tier,
 } from "./archiveData";
 
+export { CATALOG_REVISION_KEY, LEGACY_CATALOG_REVISION_KEY } from "./archiveStorage";
+
 export const API_BASE = "/api";
-export const CATALOG_CHANGED_EVENT = "umbra:archive:catalog-changed";
-export const CATALOG_REVISION_KEY = "umbra:archive:catalog:rev";
-export const ADMIN_UNAUTHORIZED_EVENT = "umbra:archive:admin-unauthorized";
+export const CATALOG_CHANGED_EVENT = "coswaifus:archive:catalog-changed";
+export const LEGACY_CATALOG_CHANGED_EVENT = "umbra:archive:catalog-changed";
+export const ADMIN_UNAUTHORIZED_EVENT = "coswaifus:archive:admin-unauthorized";
+export const LEGACY_ADMIN_UNAUTHORIZED_EVENT = "umbra:archive:admin-unauthorized";
+export const CSRF_HEADER = "x-coswaifus-csrf";
+export const LEGACY_CSRF_HEADER = "x-umbra-csrf";
 
 export interface WorkCreateInput {
   title: string;
@@ -103,6 +113,7 @@ function setCsrfToken(token: string | null | undefined): void {
 function notifyAdminUnauthorized(): void {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent(ADMIN_UNAUTHORIZED_EVENT));
+  window.dispatchEvent(new CustomEvent(LEGACY_ADMIN_UNAUTHORIZED_EVENT));
 }
 
 export async function getAdminSession(signal?: AbortSignal): Promise<AdminSession> {
@@ -225,9 +236,10 @@ export function collectionCoverPhoto(
 function notifyCatalogChanged(): void {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent(CATALOG_CHANGED_EVENT));
+  window.dispatchEvent(new CustomEvent(LEGACY_CATALOG_CHANGED_EVENT));
   try {
     const rev = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    window.localStorage.setItem(CATALOG_REVISION_KEY, rev);
+    writeStorageItem(CATALOG_REVISION_KEY, LEGACY_CATALOG_REVISION_KEY, rev);
   } catch {
     /* storage failures are non-fatal */
   }
@@ -271,7 +283,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     body = JSON.stringify(options.body);
   }
   if (method !== "GET" && csrfTokenMemory) {
-    headers["x-umbra-csrf"] = csrfTokenMemory;
+    headers[CSRF_HEADER] = csrfTokenMemory;
   }
 
   let res: Response;
@@ -362,7 +374,7 @@ export function uploadPhotos(
     xhr.open("POST", `${API_BASE}/works/${encodeURIComponent(workId)}/photos`);
     xhr.responseType = "json";
     xhr.setRequestHeader("Accept", "application/json");
-    if (csrfTokenMemory) xhr.setRequestHeader("x-umbra-csrf", csrfTokenMemory);
+    if (csrfTokenMemory) xhr.setRequestHeader(CSRF_HEADER, csrfTokenMemory);
     xhr.withCredentials = true;
 
     if (onProgress && xhr.upload) {
@@ -541,7 +553,7 @@ function filenameFromDisposition(header: string | null): string | undefined {
 
 /*
  * Download a full ZIP backup (catalog.json + media originals + variants) and,
- * by default, save it in the browser as umbra-backup-<timestamp>.zip.
+ * by default, save it in the browser as coswaifus-backup-<timestamp>.zip.
  */
 export async function downloadBackup(options: DownloadBackupOptions = {}): Promise<BackupDownload> {
   const headers: Record<string, string> = { Accept: "application/zip" };
@@ -571,7 +583,7 @@ export async function downloadBackup(options: DownloadBackupOptions = {}): Promi
   const blob = await res.blob();
   const filename =
     filenameFromDisposition(res.headers.get("content-disposition")) ??
-    `umbra-backup-${timestampForFilename()}.zip`;
+    `coswaifus-backup-${timestampForFilename()}.zip`;
   const result: BackupDownload = { blob, filename, bytes: blob.size };
 
   if (options.save !== false && typeof document !== "undefined") {
@@ -603,7 +615,7 @@ export function restoreBackup(file: Blob | File, options: RestoreOptions = {}): 
     xhr.open("POST", `${API_BASE}/restore`);
     xhr.responseType = "json";
     xhr.setRequestHeader("Accept", "application/json");
-    if (csrfTokenMemory) xhr.setRequestHeader("x-umbra-csrf", csrfTokenMemory);
+    if (csrfTokenMemory) xhr.setRequestHeader(CSRF_HEADER, csrfTokenMemory);
     xhr.withCredentials = true;
 
     if (options.onProgress && xhr.upload) {
@@ -658,7 +670,7 @@ export function restoreBackup(file: Blob | File, options: RestoreOptions = {}): 
     };
 
     const form = new FormData();
-    const name = file instanceof File && file.name ? file.name : "umbra-backup.zip";
+    const name = file instanceof File && file.name ? file.name : "coswaifus-backup.zip";
     form.append("backup", file, name);
     xhr.send(form);
   });

@@ -524,7 +524,7 @@ export async function collectBackupFiles({ state, storage, onWarn }) {
     }
   }
   const timestamp = backupTimestamp(new Date());
-  return { state, files, filename: `umbra-backup-${timestamp}.zip`, timestamp };
+  return { state, files, filename: `coswaifus-backup-${timestamp}.zip`, timestamp };
 }
 
 export function backupTimestamp(date = new Date()) {

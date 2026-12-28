@@ -23,7 +23,8 @@ import {
 } from "./archiveTaxonomy";
 
 const SITE_NAME = "Coswaifus Archive";
-const JSONLD_ID = "umbra-seo-jsonld";
+const JSONLD_ID = "coswaifus-seo-jsonld";
+const LEGACY_JSONLD_ID = "umbra-seo-jsonld";
 
 interface HeadPlan {
   title: string;
@@ -462,7 +463,11 @@ function upsertCanonical(href: string): void {
 }
 
 function replaceJsonLd(data: Record<string, unknown> | null): void {
-  for (const stale of Array.from(document.head.querySelectorAll(`script[data-seo-jsonld], script#${JSONLD_ID}`))) {
+  for (const stale of Array.from(
+    document.head.querySelectorAll(
+      `script[data-seo-jsonld], script#${JSONLD_ID}, script#${LEGACY_JSONLD_ID}`,
+    ),
+  )) {
     stale.remove();
   }
   if (!data) return;

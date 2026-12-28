@@ -6,7 +6,7 @@ import {
   LogoutIcon,
   MenuIcon,
   SearchIcon,
-  UmbraMark,
+  CoswaifusMark,
   UserIcon,
 } from "./ArchiveIcons";
 import { GhostTag } from "./ArchiveBits";
@@ -149,7 +149,7 @@ export default function ArchiveLayout() {
   const favCount = favorites.ids.length;
 
   return (
-    <div className="umbra" onKeyDown={handleGlobalKey}>
+    <div className="coswaifus umbra" onKeyDown={handleGlobalKey}>
       <a href="#archive-main" className="u-skip">
         Skip to content
       </a>
@@ -185,7 +185,7 @@ export default function ArchiveLayout() {
           </button>
 
           <Link to="/" className="u-brand" aria-label={`${SITE_NAME} home`}>
-            <UmbraMark className="u-brand-mark" />
+            <CoswaifusMark className="u-brand-mark" />
             <span className="u-brand-word">COSWAIFUS</span>
             <span className="u-brand-sub">Archive</span>
           </Link>
@@ -335,7 +335,7 @@ export default function ArchiveLayout() {
                 aria-label={`${SITE_NAME} home`}
                 onClick={closeMenu}
               >
-                <UmbraMark className="u-brand-mark" />
+                <CoswaifusMark className="u-brand-mark" />
                 <span className="u-brand-word">COSWAIFUS</span>
                 <span className="u-brand-sub">Archive</span>
               </Link>
@@ -424,7 +424,7 @@ export default function ArchiveLayout() {
         <div className="u-footer-top u-shell">
           <div className="u-footer-brand">
             <Link to="/" className="u-brand" aria-label={`${SITE_NAME} home`}>
-              <UmbraMark className="u-brand-mark" />
+              <CoswaifusMark className="u-brand-mark" />
               <span className="u-brand-word">COSWAIFUS</span>
             </Link>
             <p>An index of character works, kept in the dark.</p>

@@ -6,8 +6,15 @@ import {
   type KeyboardEvent,
 } from "react";
 import "./../styles/archive-agegate.css";
+import {
+  AGE_OK_STORAGE_KEY,
+  LEGACY_AGE_OK_STORAGE_KEY,
+  isStorageKey,
+  readStorageItem,
+  removeStorageItem,
+  writeStorageItem,
+} from "./archiveStorage";
 
-const STORAGE_KEY = "umbra:archive:age-ok";
 const CONFIRM_HREF = "/tos";
 const LEAVE_HREF = "https://www.google.com";
 
@@ -19,7 +26,7 @@ export interface AgeGateDecision {
 function readStored(): AgeGateDecision | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = readStorageItem(AGE_OK_STORAGE_KEY, LEGACY_AGE_OK_STORAGE_KEY);
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     if (
@@ -39,7 +46,7 @@ function readStored(): AgeGateDecision | null {
 function writeStored(): AgeGateDecision {
   const decision = { ok: true, at: new Date().toISOString() } satisfies AgeGateDecision;
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(decision));
+    writeStorageItem(AGE_OK_STORAGE_KEY, LEGACY_AGE_OK_STORAGE_KEY, JSON.stringify(decision));
   } catch {
     /* Storage can be blocked (private mode / quota). The session still stands. */
   }
@@ -47,11 +54,7 @@ function writeStored(): AgeGateDecision {
 }
 
 function clearStored() {
-  try {
-    window.localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    /* ignore */
-  }
+  removeStorageItem(AGE_OK_STORAGE_KEY, LEGACY_AGE_OK_STORAGE_KEY);
 }
 
 interface FocusableTarget {
@@ -97,7 +100,7 @@ export default function AgeGate({ exempt = false, onDecline }: AgeGateProps) {
     if (exempt || status !== "blocked") return;
     const root = document.getElementById("root");
     if (!root) return;
-    const main = root.querySelector<HTMLElement>(".umbra");
+    const main = root.querySelector<HTMLElement>(".coswaifus, .umbra");
     if (!main) return;
     main.setAttribute("inert", "");
     const previouslyHidden = main.getAttribute("aria-hidden");
@@ -118,7 +121,12 @@ export default function AgeGate({ exempt = false, onDecline }: AgeGateProps) {
     window.setTimeout(() => confirmRef.current?.focus(), 0);
 
     const handleStorage = (event: StorageEvent) => {
-      if (event.key !== STORAGE_KEY) return;
+      if (
+        event.key !== null &&
+        !isStorageKey(event.key, AGE_OK_STORAGE_KEY, LEGACY_AGE_OK_STORAGE_KEY)
+      ) {
+        return;
+      }
       if (readStored()) {
         setStatus("open");
       } else {
