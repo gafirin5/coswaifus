@@ -480,6 +480,21 @@ test("env: COSWAIFUS_* overrides UMBRA_* and legacy names still work", async (t)
   assert.equal(readEnv({ COSWAIFUS_PUBLIC_URL: "https://canonical.test", UMBRA_PUBLIC_URL: "https://legacy.test", PUBLIC_URL: "https://generic.test" }, "PUBLIC_URL", ["PUBLIC_URL"]), "https://canonical.test");
   assert.equal(readEnv({ UMBRA_PUBLIC_URL: "https://legacy.test", PUBLIC_URL: "https://generic.test" }, "PUBLIC_URL", ["PUBLIC_URL"]), "https://legacy.test");
   assert.equal(readEnv({ PUBLIC_URL: "https://generic.test" }, "PUBLIC_URL", ["PUBLIC_URL"]), "https://generic.test");
+  const { resolvePublicUrl } = await import("../server/security.mjs");
+  assert.equal(
+    resolvePublicUrl({ COSWAIFUS_PUBLIC_URL: "https://canonical.test", UMBRA_PUBLIC_URL: "https://legacy.test", PUBLIC_URL: "https://generic.test" }),
+    "https://canonical.test",
+  );
+  assert.equal(
+    resolvePublicUrl({ UMBRA_PUBLIC_URL: "https://legacy.test", PUBLIC_URL: "https://generic.test" }),
+    "https://legacy.test",
+  );
+  assert.equal(resolvePublicUrl({ PUBLIC_URL: "https://generic.test" }), "https://generic.test");
+  assert.equal(
+    resolvePublicUrl({ COSWAIFUS_PUBLIC_URL: "https://canonical.test/" }),
+    "https://canonical.test",
+  );
+  assert.equal(resolvePublicUrl({}), "https://5173-agrfd4r2h3vu7sblwthpo6miky.instabox.tech");
 
   const { resolveBackupConfig, AUTO_BACKUP_FILE_RE } = await import("../server/backup-scheduler.mjs");
   const cfg = resolveBackupConfig({

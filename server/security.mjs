@@ -61,7 +61,11 @@ export function parseTrustProxy(raw) {
 }
 
 export function resolvePublicUrl(env = process.env) {
-  const configured = normalizeOrigin(readEnv(env, "PUBLIC_URL", ["PUBLIC_URL"]));
+  // `COSWAIFUS_PUBLIC_URL` (legacy `UMBRA_PUBLIC_URL` / `PUBLIC_URL`) wins over
+  // the generic `PUBLIC_URL` fallback; the placeholder is only used when unset.
+  const configured = normalizeOrigin(
+    readEnv(env, "PUBLIC_URL", ["UMBRA_PUBLIC_URL", "PUBLIC_URL"]),
+  );
   if (configured) return configured;
   return DEFAULT_PLACEHOLDER_ORIGIN;
 }
