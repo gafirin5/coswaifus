@@ -675,3 +675,86 @@ export function restoreBackup(file: Blob | File, options: RestoreOptions = {}): 
     xhr.send(form);
   });
 }
+
+/* ------------------------------------------------------------------ */
+/* Gateway / shortlink admin                                          */
+/* ------------------------------------------------------------------ */
+
+export interface GatewayLink {
+  slug: string;
+  destination_url: string;
+  target_label: string;
+  click_count: number;
+  is_active: boolean;
+  created_at: number;
+  vip_direct_url?: string;
+}
+
+export interface GatewayLinkCreateInput {
+  slug?: string;
+  destination_url: string;
+  target_label?: string;
+  is_active?: boolean;
+  vip_direct_url?: string | null;
+}
+
+export interface GatewayLinkUpdateInput {
+  destination_url?: string;
+  target_label?: string;
+  is_active?: boolean;
+  vip_direct_url?: string | null;
+}
+
+export interface GatewaySettings {
+  global_smartlink_url: string;
+  ad_banner_160x600: string;
+  ad_banner_160x300: string;
+  ad_banner_728x90: string;
+  ad_banner_468x60: string;
+  ad_banner_300x250: string;
+  ad_banner_320x50: string;
+  ad_native: string;
+  ad_social_bar: string;
+  adblock_modal_text: string;
+}
+
+export interface GatewayAdminState {
+  settings: GatewaySettings;
+  captcha: { required: boolean; siteKey: string; devMode: boolean };
+  baseUrl: string;
+}
+
+export function listGatewayLinks(signal?: AbortSignal): Promise<GatewayLink[]> {
+  return request<GatewayLink[]>("/gateway/links", { signal });
+}
+
+export function createGatewayLink(input: GatewayLinkCreateInput): Promise<GatewayLink> {
+  return request<GatewayLink>("/gateway/links", { method: "POST", body: input });
+}
+
+export function updateGatewayLink(slug: string, patch: GatewayLinkUpdateInput): Promise<GatewayLink> {
+  return request<GatewayLink>(`/gateway/links/${encodeURIComponent(slug)}`, {
+    method: "PATCH",
+    body: patch,
+  });
+}
+
+export function deleteGatewayLink(slug: string): Promise<{ ok: true; slug: string }> {
+  return request<{ ok: true; slug: string }>(`/gateway/links/${encodeURIComponent(slug)}`, {
+    method: "DELETE",
+  });
+}
+
+export function resetGatewayLinkClicks(slug: string): Promise<GatewayLink> {
+  return request<GatewayLink>(`/gateway/links/${encodeURIComponent(slug)}/reset-clicks`, {
+    method: "POST",
+  });
+}
+
+export function getGatewayAdminState(signal?: AbortSignal): Promise<GatewayAdminState> {
+  return request<GatewayAdminState>("/gateway/settings", { signal });
+}
+
+export function updateGatewaySettings(patch: Partial<GatewaySettings>): Promise<GatewaySettings> {
+  return request<GatewaySettings>("/gateway/settings", { method: "PATCH", body: patch });
+}

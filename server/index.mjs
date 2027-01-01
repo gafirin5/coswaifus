@@ -39,6 +39,14 @@ import {
 } from "./backup.mjs";
 import { loadDataDriver, loadSupabaseConfig, createSupabaseStore, SupabaseConfigError } from "./supabase-store.mjs";
 import { createSeoRouter } from "./seo.mjs";
+import {
+  GatewayError,
+  createGatewayService,
+  gatewayCsp,
+  renderGatewayPage,
+  renderInactivePage,
+} from "./gateway.mjs";
+import { GATEWAY_COUNTDOWN_SECONDS, isReservedGatewaySlug } from "../shared/gateway.mjs";
 import { AUTO_BACKUP_FILE_RE, createBackupScheduler, OFFSITE_PREFIX_DEFAULT } from "./backup-scheduler.mjs";
 import { LEGACY_SESSION_COOKIE, SESSION_COOKIE, createAdminAuth } from "./auth.mjs";
 import { readEnv } from "./env.mjs";
@@ -101,9 +109,8 @@ try {
 const storage = DATA_DRIVER_STORE ?? createStorage(STORAGE_DIR, { objectStore });
 await storage.init();
 await storage.load();
-console.log(`[coswaifus] data driver: ${DATA_DRIVER_STORE ? "supabase" : DATA_DRIVER}`);
-await storage.init();
-await storage.load();
+const gateway = createGatewayService({ storage });
+console.log(`[coswaifus] gateway: captcha ${gateway.config.captchaRequired ? "required" : "dev mode"} site=${gateway.config.siteKey || "(none)"}`);
 
 const adminAuth = await createAdminAuth({ storageDir: STORAGE_DIR, env: process.env });
 
@@ -526,6 +533,75 @@ api.use((req, res, next) => {
   }
   next();
 });
+
+api.get("/settings", ah(async (_req, res) => {
+  res.json(await gateway.getPublicSettings());
+}));
+
+api.post(
+  "/verify-captcha",
+  ah(async (req, res) => {
+    const body = req.body;
+    const result = await gateway.verifyCaptcha({
+      slug: typeof body?.slug === "string" ? body.slug : "",
+      token: typeof body?.token === "string" ? body.token : "",
+      remoteip: clientIp(req),
+      isVip: await resolveGatewayVip(req),
+    });
+    res.cookie(
+      gateway.verifiedCookieName(result.slug),
+      result.verify_token,
+      gateway.verificationCookieOptions({ secure: adminAuth.isSecureRequest(req) }),
+    );
+    res.json(result);
+  }),
+);
+
+/* -------------------------- gateway admin -------------------------- */
+api.get("/gateway/links", requireAdmin, ah(async (_req, res) => {
+  res.json(await gateway.listLinks());
+}));
+
+api.post(
+  "/gateway/links",
+  requireAdmin,
+  ah(async (req, res) => {
+    const link = await gateway.createLink(req.body ?? {});
+    res.status(201).json(link);
+  }),
+);
+
+api.patch(
+  "/gateway/links/:slug",
+  requireAdmin,
+  ah(async (req, res) => {
+    res.json(await gateway.updateLink(req.params.slug, req.body ?? {}));
+  }),
+);
+
+api.delete("/gateway/links/:slug", requireAdmin, ah(async (req, res) => {
+  res.json(await gateway.deleteLink(req.params.slug));
+}));
+
+api.post("/gateway/links/:slug/reset-clicks", requireAdmin, ah(async (req, res) => {
+  res.json(await gateway.resetClicks(req.params.slug));
+}));
+
+api.get("/gateway/settings", requireAdmin, ah(async (_req, res) => {
+  res.json({
+    settings: await gateway.getSettings(),
+    captcha: {
+      required: gateway.config.captchaRequired,
+      siteKey: gateway.config.siteKey,
+      devMode: !gateway.config.captchaRequired,
+    },
+    baseUrl: gateway.config.baseUrl || "",
+  });
+}));
+
+api.patch("/gateway/settings", requireAdmin, ah(async (req, res) => {
+  res.json(await gateway.updateSettings(req.body ?? {}));
+}));
 
 api.get("/health", (_req, res) => {
   res.json({ ok: true });
@@ -1209,6 +1285,93 @@ api.use((_req, res) => {
 
 app.use("/api", api);
 
+/* --------------------------- gateway pages --------------------------- */
+
+/*
+ * VIP bypass extension point: the archive has no VIP entitlement system yet.
+ * Wire this hook to the real VIP check (cookie/account lookup) when one is
+ * added; it returns whether the current visitor should get the direct
+ * destination without the gateway countdown/captcha.
+ */
+async function resolveGatewayVip(req) {
+  const header = req.get("x-coswaifus-vip");
+  return header === "1" && adminAuth.verifyPassword(req.get("x-admin-token") || "");
+}
+
+function gatewayPageHandler(req, res, next) {
+  const match = /^\/([a-z0-9]{6,8})$/.exec(req.path);
+  if (!match) return next();
+  const slug = match[1];
+  if (isReservedGatewaySlug(slug)) return next();
+  (async () => {
+    const link = await gateway.getLink(slug);
+    if (!link) {
+      res
+        .status(404)
+        .set("Cache-Control", "no-store")
+        .type("text/html; charset=utf-8")
+        .send(renderInactivePage({ slug, notFound: true }));
+      return;
+    }
+    if (!link.is_active) {
+      res
+        .status(410)
+        .set("Cache-Control", "no-store")
+        .type("text/html; charset=utf-8")
+        .send(renderInactivePage({ slug }));
+      return;
+    }
+    if (await resolveGatewayVip(req)) {
+      const direct = await gateway.resolveDirectDestination(slug, { isVip: true });
+      if (direct) {
+        res.set("Cache-Control", "no-store");
+        res.redirect(302, direct);
+        return;
+      }
+    }
+    const settings = await gateway.getSettings();
+    res
+      .status(200)
+      .set("Content-Type", "text/html; charset=utf-8")
+      .set("Cache-Control", "no-store")
+      .set("Content-Security-Policy", gatewayCsp(settings))
+      .send(
+        renderGatewayPage({
+          slug,
+          settings,
+          captcha: { required: gateway.config.captchaRequired, siteKey: gateway.config.siteKey },
+          targetLabel: link.target_label || "",
+          countdownSeconds: GATEWAY_COUNTDOWN_SECONDS,
+        }),
+      );
+  })().catch(next);
+}
+
+function gatewayGoHandler(req, res, next) {
+  const match = /^\/([a-z0-9]{6,8})\/go$/.exec(req.path);
+  if (!match) return next();
+  const slug = match[1];
+  if (isReservedGatewaySlug(slug)) return next();
+  (async () => {
+    const isVip = await resolveGatewayVip(req);
+    const tokenParam = typeof req.query?.token === "string" ? req.query.token : "";
+    const result = await gateway.resolveGoRedirect({ slug, cookieHeader: req.headers.cookie, tokenParam, isVip });
+    if (result.redirect && result.verified) {
+      res.set("Cache-Control", "no-store");
+      res.redirect(302, result.redirect);
+      return;
+    }
+    res.redirect(302, `/${slug}`);
+  })().catch(next);
+}
+
+/* Gateway static assets (CSS/JS) and the two public page handlers must run
+ * before the SEO router and the SPA fallback so a 6-8 char code never lands
+ * on the React app. */
+app.use("/gateway-assets", express.static(path.join(ROOT, "public", "gateway-assets"), { fallthrough: true }));
+app.use(gatewayPageHandler);
+app.use(gatewayGoHandler);
+
 /* ------------------------------ media ----------------------------- */
 
 const mediaSecurityHeaders = createMediaSecurityHeaders();
@@ -1313,7 +1476,7 @@ app.use((err, req, res, next) => {
   let code = "internal_error";
   let message = "Internal server error";
 
-  if (err instanceof ApiError || err instanceof BackupError) {
+  if (err instanceof ApiError || err instanceof BackupError || err instanceof GatewayError) {
     status = err.status;
     code = err.code;
     message = err.message;

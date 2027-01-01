@@ -1990,3 +1990,81 @@ html.us-modal-open .ud-toasts {
     transition: none;
   }
 }
+
+/* ---------- gateway / tautan --------------------------------------------- */
+
+.us-gateway {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(1rem, 2.4vw, 1.5rem);
+}
+.us-gateway-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+  padding: clamp(0.9rem, 2vw, 1.2rem);
+}
+.us-gateway-stats {
+  margin-top: 0;
+}
+.us-gateway-base {
+  margin-top: 0;
+  max-width: 52ch;
+}
+.us-gateway-base code,
+.us-gateway .us-work-creator {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72rem;
+}
+.us-gateway-main {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+}
+.us-gateway-code {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 68px;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--u-line-2);
+  border-radius: var(--u-radius);
+  background: var(--u-panel);
+  color: var(--u-accent);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+.us-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.12rem 0.45rem;
+  border: 1px solid var(--u-line-2);
+  border-radius: var(--u-radius);
+  background: var(--u-panel);
+  color: var(--u-text);
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.us-pill.is-warn {
+  border-color: var(--u-gold);
+  color: var(--u-gold);
+}
+.us-pill.is-muted {
+  color: var(--u-muted);
+}
+.us-field-opt {
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  color: var(--u-faint);
+}
+.us-gateway .us-form-actions {
+  align-items: center;
+  flex-wrap: wrap;
+}

@@ -21,6 +21,10 @@
  *   photo_variants(photo_id, tier sm|md|lg, file, width, height, bytes)
  *   work_tags(work_id, tag_id)
  *   collection_tags(collection_id, tag_id)
+ *   links(slug varchar(8) primary key, destination_url text not null, target_label text default '',
+ *          click_count int default 0, is_active bool default true, vip_direct_url text, created_at bigint)
+ *   settings(key varchar(64) primary key, value text) -- global_smartlinks / global_smartlink_url / the six
+ *          ad_banner_<size> slots, ad_native, ad_social_bar, adblock_modal_text (with DEFAULT_GATEWAY_SETTINGS)
  *
  * Views (security_invoker, public read published only):
  *   catalog_works: work rows + creator_name/creator_slug, character_name/
@@ -52,6 +56,12 @@ import { randomBytes, randomUUID } from "node:crypto";
 import AdmZip from "adm-zip";
 
 import { VARIANT_TIERS } from "./images.mjs";
+import {
+  DEFAULT_GATEWAY_SETTINGS,
+  GATEWAY_SETTING_KEYS,
+  isUsableGatewaySlug,
+  normalizeDestinationUrl,
+} from "../shared/gateway.mjs";
 import {
   CATALOG_VERSION,
   emptyCatalog,
@@ -254,6 +264,30 @@ function toMs(value) {
 
 function toUuidString(value) {
   return value == null ? null : String(value);
+}
+
+export function normalizeLinkRow(row) {
+  if (!row || typeof row !== "object") return null;
+  const slug = typeof row.slug === "string" ? row.slug.trim().toLowerCase() : "";
+  if (!isUsableGatewaySlug(slug)) return null;
+  let destination = null;
+  try {
+    destination = normalizeDestinationUrl(row.destination_url);
+  } catch {
+    return null;
+  }
+  if (!destination) return null;
+  const link = {
+    slug,
+    destination_url: destination,
+    target_label: typeof row.target_label === "string" ? row.target_label.trim().slice(0, 40) : "",
+    click_count: Number.isInteger(row.click_count) && row.click_count >= 0 ? row.click_count : 0,
+    is_active: row.is_active !== false,
+    created_at: Number.isInteger(row.created_at) ? row.created_at : Date.now(),
+  };
+  const vip = normalizeDestinationUrl(row.vip_direct_url);
+  if (vip) link.vip_direct_url = vip;
+  return link;
 }
 
 export function mapPhotosFromRows(rows) {
@@ -503,6 +537,125 @@ export class SupabaseStore {
   async getCatalog() {
     const state = await this.getState();
     return deriveCatalog(state);
+  }
+
+  /* --------------------------- gateway ----------------------------- */
+
+  async listLinks() {
+    const rows = await this.client.request("links", { query: { select: "*", order: "created_at.desc" } });
+    return (Array.isArray(rows) ? rows : []).map(normalizeLinkRow).filter((row) => row !== null);
+  }
+
+  async getLink(slug) {
+    if (!isUsableGatewaySlug(slug)) return null;
+    const rows = await this.client.request("links", { query: { slug: `eq.${slug}`, select: "*" } });
+    return Array.isArray(rows) ? normalizeLinkRow(rows[0]) ?? null : null;
+  }
+
+  async insertLink(link) {
+    const row = {
+      slug: link.slug,
+      destination_url: link.destination_url,
+      target_label: link.target_label || "",
+      click_count: Number.isInteger(link.click_count) ? link.click_count : 0,
+      is_active: link.is_active !== false,
+      created_at: Number.isInteger(link.created_at) ? link.created_at : Date.now(),
+      vip_direct_url: link.vip_direct_url || null,
+    };
+    const rows = await this.client.request("links", {
+      method: "POST",
+      body: [row],
+      prefer: "return=representation",
+    });
+    return normalizeLinkRow(Array.isArray(rows) ? rows[0] : rows) ?? row;
+  }
+
+  async updateLink(slug, patch) {
+    const body = {};
+    if (patch.destination_url !== undefined) {
+      const destination = normalizeDestinationUrl(patch.destination_url);
+      if (!destination) throw new StorageError(400, "invalid_field", "destination_url harus berupa URL http(s) yang valid");
+      body.destination_url = destination;
+    }
+    if (patch.target_label !== undefined) body.target_label = String(patch.target_label ?? "").trim().slice(0, 40);
+    if (patch.is_active !== undefined) body.is_active = Boolean(patch.is_active);
+    if (patch.vip_direct_url !== undefined) {
+      if (patch.vip_direct_url === null || patch.vip_direct_url === "") body.vip_direct_url = null;
+      else {
+        const vip = normalizeDestinationUrl(patch.vip_direct_url);
+        if (!vip) throw new StorageError(400, "invalid_field", "vip_direct_url harus berupa URL http(s) yang valid atau kosong");
+        body.vip_direct_url = vip;
+      }
+    }
+    if (patch.click_count !== undefined) {
+      if (!Number.isInteger(patch.click_count) || patch.click_count < 0) {
+        throw new StorageError(400, "invalid_field", "click_count harus bilangan bulat non-negatif");
+      }
+      body.click_count = patch.click_count;
+    }
+    if (Object.keys(body).length > 0) {
+      await this.client.request("links", {
+        method: "PATCH",
+        query: { slug: `eq.${slug}` },
+        body,
+        prefer: "return=representation",
+      });
+    }
+    const updated = await this.getLink(slug);
+    return updated ?? { slug };
+  }
+
+  async deleteLink(slug) {
+    await this.client.request("links", {
+      method: "DELETE",
+      query: { slug: `eq.${slug}` },
+      prefer: "return=representation",
+    });
+  }
+
+  async incrementLinkClick(slug) {
+    const current = await this.getLink(slug);
+    if (!current) throw new StorageError(404, "link_not_found", "Tautan tidak ditemukan");
+    const next = (Number(current.click_count) || 0) + 1;
+    await this.client.request("links", {
+      method: "PATCH",
+      query: { slug: `eq.${slug}` },
+      body: { click_count: next },
+      prefer: "return=minimal",
+    });
+    return { ...current, click_count: next };
+  }
+
+  async getSettings() {
+    const rows = await this.client.request("settings", { query: { select: "*" } });
+    const settings = { ...DEFAULT_GATEWAY_SETTINGS };
+    if (Array.isArray(rows)) {
+      for (const row of rows) {
+        if (GATEWAY_SETTING_KEYS.includes(row.key) && typeof row.value === "string") settings[row.key] = row.value;
+      }
+    }
+    return settings;
+  }
+
+  async setSettings(patch) {
+    if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
+      throw new StorageError(400, "invalid_body", "JSON object body required");
+    }
+    const rows = [];
+    for (const key of GATEWAY_SETTING_KEYS) {
+      if (Object.prototype.hasOwnProperty.call(patch, key) && typeof patch[key] === "string") {
+        rows.push({ key, value: patch[key] });
+      }
+    }
+    if (rows.length > 0) {
+      await this.client.request("settings", {
+        method: "POST",
+        query: { on_conflict: "key" },
+        body: rows,
+        prefer: "resolution=merge-duplicates,return=minimal",
+      });
+    }
+    return await this.getSettings();
   }
 
   /* ---------------------------- works ------------------------------- */

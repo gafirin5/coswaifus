@@ -46,6 +46,7 @@ import {
 } from "./archiveData";
 import { pushToast, refreshCatalog, useCatalog } from "./archiveStore";
 import BackupRestorePanel from "./studio/BackupRestorePanel";
+import GatewayLinksPanel from "./studio/GatewayLinksPanel";
 import { ConfirmDialog } from "./studio/StudioDialog";
 import {
   CollectionCoverThumb,
@@ -1745,7 +1746,7 @@ function CollectionForm({
 
 function StudioDesk({ session, onLoggedOut }: { session: AdminSession; onLoggedOut: () => void }) {
   const catalog = useCatalog();
-  const [tab, setTab] = useState<"works" | "collections" | "backup">("works");
+  const [tab, setTab] = useState<"works" | "collections" | "gateway" | "backup">("works");
 
   const [selectedWorkId, setSelectedWorkId] = useState<string | null>(null);
   const [creatingWork, setCreatingWork] = useState(false);
@@ -2151,6 +2152,14 @@ function StudioDesk({ session, onLoggedOut }: { session: AdminSession; onLoggedO
           <button
             type="button"
             className="u-tab"
+            aria-pressed={tab === "gateway"}
+            onClick={() => setTab("gateway")}
+          >
+            Gateway / Tautan
+          </button>
+          <button
+            type="button"
+            className="u-tab"
             aria-pressed={tab === "backup"}
             onClick={() => setTab("backup")}
           >
@@ -2162,7 +2171,9 @@ function StudioDesk({ session, onLoggedOut }: { session: AdminSession; onLoggedO
             ? "Select a work to manage its details and photos."
             : tab === "collections"
               ? "Collections group works under a public /collection/:slug page."
-              : "Download a full archive ZIP or replace the catalog and media from a backup."}
+              : tab === "gateway"
+                ? "Shortlinks hide download URLs behind a countdown, captcha and ad page."
+                : "Download a full archive ZIP or replace the catalog and media from a backup."}
         </p>
       </div>
 
@@ -2474,6 +2485,8 @@ function StudioDesk({ session, onLoggedOut }: { session: AdminSession; onLoggedO
             )}
           </div>
         </div>
+      ) : tab === "gateway" ? (
+        <GatewayLinksPanel onFailure={handleFailure} />
       ) : (
         <BackupRestorePanel
           totals={{

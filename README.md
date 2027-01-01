@@ -118,6 +118,11 @@ wins if both are set.
 | `COSWAIFUS_OG_RATE_MAX`  | `60`        | Per-IP `/og/*` card requests per window. `COSWAIFUS_OG_RATE_WINDOW_SECONDS` (default `60`) sets the window. |
 | `COSWAIFUS_STORAGE_DRIVER` | unset     | `local` (default), `r2` or `s3`. When `r2`/`s3`, photo originals and `sm`/`md`/`lg` variants live in the object bucket and are served from `R2_PUBLIC_URL` / `S3_PUBLIC_URL`. Config comes from `R2_*`/`S3_*` env vars or `<storage>/r2.json` (`COSWAIFUS_R2_CONFIG` overrides the path); env wins. See `docs/R2.md`. |
 | `COSWAIFUS_DATA_DRIVER` | unset     | `local` (default) or `supabase`. When `supabase`, the catalog metadata is served from a PostgREST endpoint via `COSWAIFUS_SUPABASE_URL` + `COSWAIFUS_SUPABASE_SERVICE_ROLE_KEY` (legacy `UMBRA_SUPABASE_*`/`SUPABASE_*`, or `<storage>/supabase.json`) and the schema is in project `coswives` (ref `znqnfoemlowgrmwaomyi`). See `docs/SUPABASE.md`. |
+| `TURNSTILE_SITE_KEY`     | unset       | Cloudflare Turnstile **site key** shown on the download-link gateway page. Also accepted as `COSWAIFUS_TURNSTILE_SITE_KEY`. |
+| `TURNSTILE_SECRET_KEY`   | unset       | Cloudflare Turnstile **secret key** used by `POST /api/verify-captcha` (`siteverify`). When unset the gateway runs in clearly-marked **dev mode** (no captcha; the page shows a dev-mode note) so the flow can be tested locally. Also accepted as `COSWAIFUS_TURNSTILE_SECRET_KEY`. |
+| `TURNSTILE_VERIFY_URL`   | Cloudflare  | Override the Turnstile `siteverify` URL (tests only). |
+| `GATEWAY_BASE_URL`       | request origin | Public origin used for gateway links shown in Studio (e.g. `https://gw.example.com`) when the gateway runs on a separate domain. Also accepted as `COSWAIFUS_GATEWAY_BASE_URL`. |
+| `GATEWAY_SESSION_SECRET` | random      | HMAC secret for signed verification cookies. Set it in production so cookies survive restarts. |
 
 Admin auth is always required. Secrets are never hardcoded; set
 `COSWAIFUS_ADMIN_PASSWORD` for production:
@@ -680,7 +685,9 @@ viewport). Home lives at `/`; the rest are siblings.
 | `/info`                   | About page (principles, local sign-up form, roadmap)               |
 | `/tos`                    | Terms of use (placeholder, 18+ / fictional-content notice)        |
 | `/contact`                | Contact form (local only, no backend)                              |
-| `/studio`                 | Admin sign-in gate + Studio desk: works, photos, collections, backup/restore |
+| `/studio`                 | Admin sign-in gate + Studio desk: works, photos, collections, Gateway / Tautan, backup/restore |
+| `/:slug`                  | Download-link gateway: 15s countdown, Turnstile, "Menyiapkan tautan unduhan" (6–8 char code, never collides with app routes) |
+| `/:slug/go`               | Final redirect to the hidden destination (requires the verification cookie/token) |
 
 ### Legacy `/archive` links
 
@@ -695,6 +702,94 @@ extension, so direct links and refreshes work; missing static assets return
 
 Home reads `?q=` (search), `?tier=` (innocent | lewd | sinful), `?sort=`
 (newest | views | title), and `?page=` (12 per page).
+
+## Download-link gateway (shortlinks)
+
+The gateway hides original download URLs behind a countdown + captcha + ad page,
+mirroring the blueprint in the owner's analysis document while keeping this
+app's Vite + Express + storage stack (no Next.js rewrite).
+
+### Data model
+
+- `links`: `slug` (6–8 lowercase alnum PK, auto-generated random, never a
+  reserved app route), `destination_url`, `target_label`, `click_count`,
+  `is_active`, `vip_direct_url`, `created_at`.
+- `settings`: `key`/`value` pairs — `global_smartlink_url` (newline-separated
+  smartlink URLs), `ad_banner_160x600`, `ad_banner_160x300`,
+  `ad_banner_728x90`, `ad_banner_468x60`, `ad_banner_300x250`,
+  `ad_banner_320x50`, `ad_native`, `ad_social_bar`, `adblock_modal_text`.
+
+Storage follows the existing data driver:
+
+- **local** (default): `<COSWAIFUS_STORAGE_DIR>/gateway.json`.
+- **supabase**: tables `links` and `settings` from
+  `supabase/migrations/0002_gateway_links_settings.sql` (RLS enabled with no
+  policies; only the service-role key reads/writes them).
+
+### Public routes
+
+| Route | Behaviour |
+| --- | --- |
+| `GET /:slug` | Server-rendered "Menyiapkan tautan unduhan" page: 15s countdown, Turnstile widget (site key from env), destination never present in HTML. After the countdown the page calls `POST /api/verify-captcha`; the verified URL is stored in `sessionStorage`, `localStorage` and the HttpOnly signed cookie `gw_verified_<slug>` (max-age 3600). The "Lanjutkan ke Tautan Unduhan" button appears when countdown is 0 and verification succeeded; clicking it opens a random smartlink (popunder, `window.open`) and navigates to `/:slug/go`. Unknown codes return 404, inactive codes 410. |
+| `GET /:slug/go` | Redirects (302) to the destination only when the signed cookie (or `?token=`) matches the slug + destination; otherwise back to `/:slug`. |
+| `GET /api/settings` | Public `{ smartlink_urls, urls, global_smartlink_url }` (cached in `localStorage` by the page). No destination URLs. |
+| `POST /api/verify-captcha` | Body `{ slug, token }`. Validates Turnstile via `siteverify`, looks up the slug, rejects missing/invalid/inactive, increments `click_count`, sets the signed cookie and returns `{ url, smartlink_urls, urls, target_label, verify_token, click_count, dev_mode, cookie_max_age }`. With no `TURNSTILE_SECRET_KEY` it runs in dev mode and accepts an empty token. |
+
+### Ad slots & AdBlock
+
+The gateway page renders six Adsterra banner slots (160×600, 160×300, 728×90,
+468×60, 300×250, 320×50), a native slot and a social-bar script, all configured
+from Studio. **A slot with no key/URL renders nothing** — no ad keys are
+invented or committed. When at least one ad slot is configured, the page runs
+the AdBlock probe (`HEAD https://pagead2.googlesyndication.com/...`, 1.5s
+timeout) and shows the whitelist modal at most once per 24h
+(`localStorage["adblock_last_shown"]`), using the Studio-editable modal text.
+
+### VIP bypass hook
+
+The site has no VIP entitlement system. An extension point is wired in:
+`resolveGatewayVip(req)` in `server/index.mjs` (currently accepts an admin
+token + `x-coswaifus-vip: 1` for testing) and
+`resolveGatewayDestination(link, { isVip })` in `shared/gateway.mjs`, which
+prefers `link.vip_direct_url` when present. Wire the real VIP check there to
+send VIP users straight to the destination.
+
+### Studio admin
+
+`/studio` → **Gateway / Tautan** tab: create/edit/delete links (auto slug or
+manual 6–8 char code, destination URL, target label, active toggle, optional VIP
+URL), copy the full gateway URL, view `click_count` and totals, reset clicks,
+and edit smartlink URLs, ad slot keys and the AdBlock modal text. Uses the same
+admin cookie + CSRF (`x-coswaifus-csrf`) auth as the rest of Studio.
+
+Admin API (all require admin auth; mutations require CSRF for cookie sessions):
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/gateway/links` | List links |
+| `POST` | `/api/gateway/links` | Create link `{ slug?, destination_url, target_label?, is_active? }` |
+| `PATCH` | `/api/gateway/links/:slug` | Update link |
+| `DELETE` | `/api/gateway/links/:slug` | Delete link |
+| `POST` | `/api/gateway/links/:slug/reset-clicks` | Reset `click_count` to 0 |
+| `GET` | `/api/gateway/settings` | Admin state: settings + captcha config + base URL |
+| `PATCH` | `/api/gateway/settings` | Update smartlinks / ad slots / AdBlock text |
+
+### Running locally
+
+```bash
+npm run build
+TURNSTILE_SITE_KEY= TURNSTILE_SECRET_KEY= npm start   # dev-mode captcha, http://localhost:5173
+```
+
+Then sign in at `/studio`, open **Gateway / Tautan**, create a link, and open
+`http://localhost:5173/<slug>`. To test real captcha, set both
+`TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` from the Cloudflare dashboard.
+
+### What the owner still needs to supply
+
+- Cloudflare Turnstile keys (free) for production captcha.
+- An Adsterra publisher account + smartlink URLs and banner/native/social-bar
+  unit keys (or leave them empty — the page renders without ads).
 
 ## Local demo state
 
@@ -743,7 +838,9 @@ umbra-archive/
 ├── storage/
 │   └── .gitkeep                  # runtime catalog.json + media/ are gitignored
 ├── public/
-│   └── favicon.svg               # Coswaifus eclipse mark
+│   ├── favicon.svg               # Coswaifus eclipse mark
+│   └── gateway-assets/           # Gateway page CSS/JS + self-hosted fonts
+├── shared/gateway.mjs            # Gateway helpers shared by server + browser bundle
 ├── src/
 │   ├── archive/
 │   │   ├── ArchiveLayout.tsx    # shell: header, drawer, footer, toasts
@@ -754,7 +851,8 @@ umbra-archive/
 │   │   ├── ArchiveTaxonomyPage.tsx    # /cosplayers/:slug, /characters/:slug, /tags/:slug
 │   │   ├── archiveTaxonomy.ts         # pure creator/character/tag derivations
 │   │   ├── ArchiveInfoPage.tsx  # info / tos / contact
-│   │   ├── ArchiveStudioPage.tsx  # Studio auth gate + works, photos, collections
+│   │   ├── ArchiveStudioPage.tsx  # Studio auth gate + works, photos, collections, Gateway
+│   ├── studio/GatewayLinksPanel.tsx  # Studio Gateway / Tautan tab (links + settings)
 │   │   ├── studio/StudioLogin.tsx # designed admin sign-in / checking states
 │   │   ├── ArchiveBits.tsx / ArchiveIcons.tsx / ArchiveToasts.tsx
 │   │   ├── archiveData.ts       # types, empty seeds + storage keys

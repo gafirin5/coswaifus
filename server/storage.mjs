@@ -14,6 +14,14 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { processImage, VARIANT_TIERS } from "./images.mjs";
+import {
+  DEFAULT_GATEWAY_SETTINGS,
+  GATEWAY_SETTING_KEYS,
+  isUsableGatewaySlug,
+  normalizeDestinationUrl,
+} from "../shared/gateway.mjs";
+
+export const GATEWAY_FILE = "gateway.json";
 
 export const RESTORE_MARKER_FILE = ".restore-in-progress.json";
 const ROLLBACK_MEDIA_RE = /^\.rollback-media-[0-9a-f-]+$/;
@@ -51,6 +59,8 @@ const MEDIA_MIME = {
   gif: "image/gif",
   avif: "image/avif",
 };
+
+const GATEWAY_SCHEMA_VERSION = 1;
 
 function contentTypeFor(name) {
   const ext = String(name || "").split(".").pop().toLowerCase();
@@ -205,6 +215,200 @@ export function createStorage(storageDir, options = {}) {
   let lastRecovery = { interrupted: false };
   let recoveryDone = false;
   let queue = Promise.resolve();
+  // Gateway (shortlink) state persisted under gateway.json in the same dir.
+  let gatewayState = null;
+
+  function gatewayPath() {
+    return path.join(root, GATEWAY_FILE);
+  }
+
+  function gatewayDefaults() {
+    return {
+      version: GATEWAY_SCHEMA_VERSION,
+      links: [],
+      settings: { ...DEFAULT_GATEWAY_SETTINGS },
+      updatedAt: Date.now(),
+    };
+  }
+
+  async function persistGatewayState() {
+    if (!gatewayState) return;
+    await fs.mkdir(root, { recursive: true });
+    await atomicWriteJson(gatewayPath(), {
+      version: GATEWAY_SCHEMA_VERSION,
+      links: gatewayState.links,
+      settings: gatewayState.settings,
+      updatedAt: gatewayState.updatedAt,
+    });
+  }
+
+  async function loadGatewayState() {
+    if (gatewayState) return gatewayState;
+    let raw = null;
+    try {
+      raw = JSON.parse(await fs.readFile(gatewayPath(), "utf8"));
+    } catch (err) {
+      if (err && err.code !== "ENOENT") {
+        throw new StorageError(500, "gateway_corrupt", "gateway.json could not be parsed");
+      }
+    }
+    const settings = { ...DEFAULT_GATEWAY_SETTINGS };
+    if (raw && typeof raw.settings === "object" && raw.settings) {
+      for (const key of GATEWAY_SETTING_KEYS) {
+        if (typeof raw.settings[key] === "string") settings[key] = raw.settings[key];
+      }
+    }
+    const links = Array.isArray(raw && raw.links)
+      ? raw.links.map(normalizeGatewayLink).filter((link) => link !== null)
+      : [];
+    gatewayState = {
+      version: GATEWAY_SCHEMA_VERSION,
+      links,
+      settings,
+      updatedAt: Date.now(),
+    };
+    if (!raw) {
+      await persistGatewayState();
+    }
+    return gatewayState;
+  }
+
+  function normalizeGatewayLink(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const slug = typeof raw.slug === "string" ? raw.slug.trim().toLowerCase() : "";
+    if (!isUsableGatewaySlug(slug)) return null;
+    let destination;
+    try {
+      destination = normalizeDestinationUrl(raw.destination_url);
+    } catch {
+      return null;
+    }
+    if (!destination) return null;
+    const clickCount = Number.isInteger(raw.click_count) && raw.click_count >= 0 ? raw.click_count : 0;
+    const isActive = raw.is_active !== false;
+    let vip = null;
+    if (raw.vip_direct_url !== null && raw.vip_direct_url !== undefined && raw.vip_direct_url !== "") {
+      vip = normalizeDestinationUrl(raw.vip_direct_url);
+    }
+    const link = {
+      slug,
+      destination_url: destination,
+      target_label: typeof raw.target_label === "string" ? raw.target_label.trim().slice(0, 40) : "",
+      click_count: clickCount,
+      is_active: isActive,
+      created_at: Number.isInteger(raw.created_at) ? raw.created_at : Date.now(),
+    };
+    if (vip !== null) link.vip_direct_url = vip;
+    return link;
+  }
+
+  function gatewayMutate(fn) {
+    return enqueue(async () => {
+      await loadGatewayState();
+      const draft = structuredClone(gatewayState);
+      const result = await fn(draft);
+      gatewayState = draft;
+      await persistGatewayState();
+      return result;
+    });
+  }
+
+  async function listGatewayLinks() {
+    await loadGatewayState();
+    return [...gatewayState.links].sort((a, b) => b.created_at - a.created_at || a.slug.localeCompare(b.slug));
+  }
+
+  async function getGatewayLink(slug) {
+    await loadGatewayState();
+    return gatewayState.links.find((link) => link.slug === slug) || null;
+  }
+
+  async function insertGatewayLink(link) {
+    return gatewayMutate((draft) => {
+      const normalized = normalizeGatewayLink(link);
+      if (!normalized) throw new StorageError(400, "invalid_link", "Data tautan tidak valid");
+      if (draft.links.some((existing) => existing.slug === normalized.slug)) {
+        throw new StorageError(409, "slug_taken", `Slug '${normalized.slug}' sudah dipakai`);
+      }
+      draft.links.push(normalized);
+      return normalized;
+    });
+  }
+
+  async function updateGatewayLink(slug, patch) {
+    return gatewayMutate((draft) => {
+      const link = draft.links.find((existing) => existing.slug === slug);
+      if (!link) throw new StorageError(404, "link_not_found", "Tautan tidak ditemukan");
+      if (patch && typeof patch === "object") {
+        if (patch.destination_url !== undefined) {
+          const destination = normalizeDestinationUrl(patch.destination_url);
+          if (!destination) throw new StorageError(400, "invalid_field", "destination_url harus berupa URL http(s) yang valid");
+          link.destination_url = destination;
+        }
+        if (patch.target_label !== undefined) {
+          if (typeof patch.target_label !== "string") throw new StorageError(400, "invalid_field", "target_label harus berupa teks");
+          link.target_label = patch.target_label.trim().slice(0, 40);
+        }
+        if (patch.is_active !== undefined) {
+          if (typeof patch.is_active !== "boolean") throw new StorageError(400, "invalid_field", "is_active harus boolean");
+          link.is_active = patch.is_active;
+        }
+        if (patch.vip_direct_url !== undefined) {
+          if (patch.vip_direct_url === null || patch.vip_direct_url === "") {
+            link.vip_direct_url = null;
+          } else {
+            const vip = normalizeDestinationUrl(patch.vip_direct_url);
+            if (!vip) throw new StorageError(400, "invalid_field", "vip_direct_url harus berupa URL http(s) yang valid atau kosong");
+            link.vip_direct_url = vip;
+          }
+        }
+        if (patch.click_count !== undefined) {
+          if (!Number.isInteger(patch.click_count) || patch.click_count < 0) {
+            throw new StorageError(400, "invalid_field", "click_count harus bilangan bulat non-negatif");
+          }
+          link.click_count = patch.click_count;
+        }
+      }
+      return { ...link };
+    });
+  }
+
+  async function deleteGatewayLink(slug) {
+    return gatewayMutate((draft) => {
+      const index = draft.links.findIndex((existing) => existing.slug === slug);
+      if (index === -1) throw new StorageError(404, "link_not_found", "Tautan tidak ditemukan");
+      draft.links.splice(index, 1);
+      return { ok: true, slug };
+    });
+  }
+
+  async function incrementGatewayLinkClick(slug) {
+    return gatewayMutate((draft) => {
+      const link = draft.links.find((existing) => existing.slug === slug);
+      if (!link) throw new StorageError(404, "link_not_found", "Tautan tidak ditemukan");
+      link.click_count += 1;
+      return { ...link };
+    });
+  }
+
+  async function listGatewaySettings() {
+    await loadGatewayState();
+    return { ...gatewayState.settings };
+  }
+
+  async function setGatewaySettings(patch) {
+    if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
+      throw new StorageError(400, "invalid_body", "JSON object body required");
+    }
+    return gatewayMutate((draft) => {
+      for (const key of GATEWAY_SETTING_KEYS) {
+        if (Object.prototype.hasOwnProperty.call(patch, key) && typeof patch[key] === "string") {
+          draft.settings[key] = patch[key];
+        }
+      }
+      return { ...draft.settings };
+    });
+  }
 
   async function atomicWriteJson(targetPath, value) {
     const tmp = `${targetPath}.${process.pid}.${randomUUID()}.tmp`;
@@ -844,6 +1048,14 @@ export function createStorage(storageDir, options = {}) {
     load,
     getState,
     mutate,
+    getSettings: listGatewaySettings,
+    setSettings: setGatewaySettings,
+    listLinks: listGatewayLinks,
+    getLink: getGatewayLink,
+    insertLink: insertGatewayLink,
+    updateLink: updateGatewayLink,
+    deleteLink: deleteGatewayLink,
+    incrementLinkClick: incrementGatewayLinkClick,
     saveMedia,
     resolveMedia,
     readMedia,
